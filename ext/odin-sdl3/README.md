@@ -1,9 +1,9 @@
 # Project-Local Odin SDL3 Bindings
 
 Snapshot of the installed Odin `vendor/sdl3/*.odin` bindings from
-`dev-2026-11-nightly:9a69916`. These declare the **3.4.18** API, matching the vendored
+`dev-2026-12-nightly:709b1cf`. These declare the **3.4.20** API, matching the vendored
 SDL3. Original Odin `LICENSE` is retained.
-Upstream: https://github.com/odin-lang/Odin/tree/9a69916/vendor/sdl3
+Upstream: https://github.com/odin-lang/Odin/tree/709b1cf/vendor/sdl3
 
 Import this package as `import sdl "ext:odin-sdl3"`. The `ext` collection points
 to the repository's `ext/` directory; `justfile` supplies it to Odin build/check/run

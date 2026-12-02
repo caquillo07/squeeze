@@ -1,7 +1,9 @@
 # Draft: Odin issue — frame pointers on macOS arm64
 
-**Status:** draft, not filed. Verified on `dev-2026-10-nightly:84bc3fc` (also present
-in `dev-2026-09-nightly:a2fb372`) on 2026-10-28. Before filing, re-run the repro on the
+**Status:** draft, not filed. Verified on `dev-2026-12-nightly:709b1cf` on 2026-12-01
+(also present in `dev-2026-11-nightly:9a69916`, `dev-2026-10-nightly:84bc3fc`, and
+`dev-2026-09-nightly:a2fb372`). Issues/PRs since 2026-10-28 searched 2026-12-01: no
+match (#8489, the new Odin calling convention, does not touch frame pointers). Before filing, re-run the repro on the
 latest nightly and re-search issues/PRs for "frame pointer" / "frame-pointer".
 
 Related upstream history (checked 2026-10-28):
@@ -47,7 +49,7 @@ correctly. Only the frame-pointer chain is missing.
 
 ## Environment
 
-- Odin `dev-2026-10-nightly:84bc3fc` (also `dev-2026-09-nightly:a2fb372`)
+- Odin `dev-2026-12-nightly:709b1cf` (also `dev-2026-09` through `dev-2026-11`)
 - macOS 27.0.1, arm64 (Apple M1 Max)
 - Apple clang 21.0.0 (control program)
 - Happens with `-debug` (`-o:none`) and `-o:speed`

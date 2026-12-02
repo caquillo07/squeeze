@@ -144,14 +144,14 @@ build-desktop: fmt build-shim prepare-sdl prepare-tracy build-shaders
     #!/usr/bin/env bash
     set -euo pipefail
     sdl_link_flags=$(< build/desktop/sdl-link-flags)
-    # Build identity for the run report. Quoted: an all-digit hash would become an integer define.
+    # Build identity for the run report.
     commit=$(git rev-parse --short HEAD 2>/dev/null || echo unknown)
     if [[ "$commit" != unknown && -n "$(git status --porcelain --untracked-files=no 2>/dev/null)" ]]; then
         commit="$commit-dirty"
     fi
     odin build desktop/ {{quote(odin_ext_collection)}} -out:build/squeeze-desktop -debug {{odin_tracy_define}} \
-        -define:SQUEEZE_COMMIT="\"$commit\"" -define:SQUEEZE_DEPS_CONFIG="\"{{vd_config}}\"" \
-        -define:SQUEEZE_TRACY_MODE="\"{{tracy}}\"" \
+        -define:SQUEEZE_COMMIT="$commit" -define:SQUEEZE_DEPS_CONFIG={{quote(vd_config)}} \
+        -define:SQUEEZE_TRACY_MODE={{quote(tracy)}} \
         -extra-linker-flags:"$sdl_link_flags"
     echo "Desktop binary: $PWD/build/squeeze-desktop"
 

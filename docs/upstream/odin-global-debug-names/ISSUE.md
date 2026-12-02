@@ -1,6 +1,8 @@
 # Draft: Odin issue — globals and types not findable by name in LLDB
 
-**Status:** draft, not filed. Verified on `dev-2026-11-nightly:9a69916` on 2026-11-25.
+**Status:** draft, not filed. Verified on `dev-2026-12-nightly:709b1cf` on 2026-12-01
+(also `dev-2026-11-nightly:9a69916` on 2026-11-25). Re-searched 2026-12-01 for
+"DW_TAG_namespace" and "lldb global" since 2026-10-27: no matches.
 Upstream issues searched 2026-11-25 for "DWARF namespace", "lldb global", "debug info
 global variable", and "DW_TAG_namespace": no matches. PR search for "DWARF namespace"
 found only #7831 ("Find an `any`'s named type in lldb on DWARF", merged ~2026-10). It
@@ -49,7 +51,7 @@ flat name finds the variable with its full type and value.
 
 ## Environment
 
-- Odin `dev-2026-11-nightly:9a69916`
+- Odin `dev-2026-12-nightly:709b1cf` (also `dev-2026-11-nightly:9a69916`)
 - macOS 27.0.1, arm64; Apple LLDB from Apple clang 21.0.0 (`clang-2100.3.34.2`)
 - `-debug`
 

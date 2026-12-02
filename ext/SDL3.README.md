@@ -1,12 +1,14 @@
 # Vendored SDL3
 
-- Version: **3.4.18** (`release-3.4.18-0-g829a65d76`), from `REVISION.txt` and
+- Version: **3.4.20** (`release-3.4.20-0-gf00dc919c`), from `REVISION.txt` and
   `include/SDL3/SDL_version.h`.
-- Imported 2026-11-25 from `SDL3-3.4.18.tar.gz`, downloaded by the user from the GitHub
-  release page. The detached `.sig` (DSA `1528635D8053A57F77D1E08630A59377A7763BE6`,
-  RSA `0900104363B4C9D4223DE149D913FE7D4B61D39B`) was not checked: the signing keys
-  could not be fetched. Upstream: https://github.com/libsdl-org/SDL
-- Archive SHA-256: `9c75cf16330322c217dedd2e0609f1124f1b54b8633e763467b4684d0f4334a3`.
+- Imported 2026-12-01 from `SDL3-3.4.20.tar.gz`, downloaded by the user from the GitHub
+  release page. Upstream: https://github.com/libsdl-org/SDL
+- Archive SHA-256: `f3bb06f55bed9557227a700af2ea62e49497ebdf58037732a731a5fb3ef8581f`.
+  On 2026-12-01 it matched the `digest` GitHub's release API reports for the asset
+  (`repos/libsdl-org/SDL/releases/tags/release-3.4.20`). The detached `.sig` (DSA
+  `1528635D8053A57F77D1E08630A59377A7763BE6`, RSA
+  `0900104363B4C9D4223DE149D913FE7D4B61D39B`) was not checked.
 - Extracted under `ext/SDL3/` with the top-level archive directory stripped, after
   removing the previous tree so files dropped upstream do not linger.
 - Extraction keeps the release's file mtimes, which can predate existing objects, so

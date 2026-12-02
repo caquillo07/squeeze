@@ -7,8 +7,8 @@ import "core:strings"
 import sdl "ext:odin-sdl3"
 import tracy "ext:odin-tracy"
 
-// Build identity, passed by justfile. Values are quoted there because an all-digit
-// commit hash would otherwise become an integer define.
+// Build identity, passed by justfile. Odin parses each -define by its default's type,
+// so an all-digit commit hash still arrives as a string.
 BUILD_COMMIT :: #config(SQUEEZE_COMMIT, "unknown")
 // Configuration of the C libraries and dependencies: VD, FFmpeg, SDL3, shadercross.
 BUILD_DEPS_CONFIG :: #config(SQUEEZE_DEPS_CONFIG, "unknown")
