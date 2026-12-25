@@ -18,16 +18,20 @@ BUILD_TRACY_MODE :: #config(SQUEEZE_TRACY_MODE, "unknown")
 // Everything the shutdown report prints. Collected by the code doing the work; no
 // report text is written by hand, so the report follows the code as it changes.
 Run_Stats :: struct {
-	info:            Run_Info,
-	lifecycle:       [Lifecycle_Step]Lifecycle_Timing,
-	frames:          Frame_Stages,
+	info:               Run_Info,
+	lifecycle:          [Lifecycle_Step]Lifecycle_Timing,
+	frames:             Frame_Stages,
 	// Loop iterations so far; the frame number used for "worst at frame".
-	frame_index:     u64,
-	paused_frames:   u64,
-	loop_started_at: u64,
-	loop_ended_at:   u64,
-	permanent_arena: Arena_Stats,
-	scratch_arena:   Arena_Stats,
+	frame_index:        u64,
+	paused_frames:      u64,
+	// Iterations that presented nothing: no visible change, or a hidden window.
+	skipped_frames:     u64,
+	// Presented from live_resize_watch, outside the loop; not in any stage but Wait.
+	live_resize_frames: u64,
+	loop_started_at:    u64,
+	loop_ended_at:      u64,
+	permanent_arena:    Arena_Stats,
+	scratch_arena:      Arena_Stats,
 }
 
 // Queried at runtime where possible, so the report shows what actually ran.
@@ -325,41 +329,42 @@ print_run_report :: proc(stats: ^Run_Stats) {
 		loop_ms = ticks_to_ms(stats.loop_ended_at - stats.loop_started_at)
 	}
 	fmt.printf(
-		"  %-14s %s loop, %d frames presented, %d paused\n",
+		"  %-14s %s loop, %d frames presented, %d skipped, %d paused, %d during live resize\n",
 		"Session",
 		strings.trim_space(format_duration_ms(loop_ms)),
 		stats.frames.stages[.Present].count,
+		stats.skipped_frames,
 		stats.paused_frames,
+		stats.live_resize_frames,
 	)
 
 	fmt.println("\nStartup")
 	print_lifecycle_phase(stats, .Startup)
 
-	// Frames, in the order each stage runs within a frame; the whole frame last.
+	// Frames, in the order each stage runs within a frame; the whole loop last.
 	frames := &stats.frames
 	fmt.println("\nFrames (whole session; wall-clock, includes waiting inside calls)")
 	fmt.printf("  %-16s %8s %11s %11s %11s %9s\n", "stage", "count", "total", "mean", "worst", "at frame")
 	for stage in Stage {
 		print_stage_row(stage_names[stage], frames.stages[stage])
 	}
-	// Frame mean minus stage means: loop bookkeeping between timed stages. Mean-based
-	// because the frame interval has one fewer sample than the stages.
-	if frames.frame_interval.count > 0 {
-		stages_mean_ms: f64
-		for stage in Stage {
-			stages_mean_ms += stage_mean_ms(frames.stages[stage])
-		}
-		untimed_ms := max(stage_mean_ms(frames.frame_interval) - stages_mean_ms, 0)
-		fmt.printf("  %-16s %8s  %10s  %s\n", "untimed", "", "", format_duration_ms(untimed_ms))
+	// Loop time minus every stage: bookkeeping between timed stages.
+	stages_ms: f64
+	for stage in Stage {
+		stages_ms += ticks_to_ms(frames.stages[stage].total_ticks)
 	}
+	fmt.printf("  %-16s %8s  %s\n", "untimed", "", format_duration_ms(max(loop_ms - stages_ms, 0)))
 	fmt.printf(
 		"  %s\n",
 		"───────────────────────────────────────────────────────────────────────",
 	)
-	print_stage_row("frame (total)", frames.frame_interval)
-	if loop_ms > 0 && frames.stages[.Present].count > 0 {
+	fmt.printf("  %-16s %8s  %s\n", "loop (total)", fmt.tprintf("%d", stats.frame_index), format_duration_ms(loop_ms))
+	print_stage_row("frame interval", frames.frame_interval)
+	fmt.println("  Frame interval: back-to-back frames while animating; sleeps are left out")
+	if loop_ms > 0 {
+		wait_share := ticks_to_ms(frames.stages[.Wait].total_ticks) / loop_ms * 100.0
 		present_share := ticks_to_ms(frames.stages[.Present].total_ticks) / loop_ms * 100.0
-		fmt.printf("  Inside present: %.0f%% of loop time (includes waiting)\n", present_share)
+		fmt.printf("  Asleep: %.0f%% of loop time. Inside present: %.0f%% (includes waiting)\n", wait_share, present_share)
 	}
 	fmt.printf("  Timer resolution: %s\n", strings.trim_space(format_duration_ms(1000.0 / platform.clock_freq)))
 	print_instrumentation_cost(stats)

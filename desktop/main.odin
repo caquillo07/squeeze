@@ -4,6 +4,7 @@ import "base:intrinsics"
 import "base:runtime"
 import "core:fmt"
 import "core:log"
+import "core:math"
 import "core:mem"
 import vmem "core:mem/virtual"
 import sdl "ext:odin-sdl3"
@@ -13,6 +14,10 @@ WindowWidth :: 1280
 WindowHeight :: 720
 
 MainFontSize :: 38
+
+// Longest step an update sees, in seconds. After a sleep, the real elapsed time would
+// make the first animated frame jump.
+MaxFrameTime :: 1.0 / 30.0
 
 Platform :: struct {
 	clock_freq:     f64,
@@ -124,18 +129,15 @@ main :: proc() {
 	// todo(hector) - make these timings be scope based as well, like niice
 	app_init(&platform.app)
 
-	// make dummy frame data to test the renderer
-	pixels := make([]byte, WindowWidth * WindowHeight * 4)
-	for row := 0; row < WindowHeight; row += 1 {
-		for col := 0; col < WindowWidth; col += 1 {
-			i := (row * WindowWidth + col) * 4
-			pixels[i + 0] = 255
-			pixels[i + 1] = 100
-			pixels[i + 2] = 68
-			pixels[i + 3] = 255
-		}
+	platform.stats.info.workload = fmt.aprintf(
+		"synthetic frame, %d×%d RGBA, moving bar while playing",
+		WindowWidth,
+		WindowHeight,
+	)
+
+	if !sdl.AddEventWatch(live_resize_watch, &_ctx) {
+		log_sdl_warn("the window will not redraw during a live resize")
 	}
-	platform.stats.info.workload = fmt.aprintf("synthetic solid-color frame, %d×%d RGBA", WindowWidth, WindowHeight)
 
 	app_init_ended_at := time_now()
 	lifecycle_record(.App_Setup, platform_init_ended_at, app_init_ended_at)
@@ -144,12 +146,22 @@ main :: proc() {
 	last_frame_counter := app_init_ended_at
 	app_running, global_pause := true, false
 	dt: f64
+
+	// The loop sleeps until there is input or the app asked to be woken, and presents
+	// only when the window's content changed.
+	frame_changed, redraw := true, true
+	wake_after: Maybe(f64)
+	animating := true // the first frame has nothing to wait for
 	for app_running {
+		if !animating {
+			stage_scope(.Wait)
+			wait_for_event(wake_after)
+		}
 
 		// Measure frame time. Stages (see trace.odin) feed the run report and Tracy.
 		now := time_now()
-		dt = elapsed_from(last_frame_counter, now)
-		frame_num := frame_begin(now, last_frame_counter)
+		dt = min(elapsed_from(last_frame_counter, now), MaxFrameTime)
+		frame_num := frame_begin(now, last_frame_counter, animating)
 		last_frame_counter = now
 
 		// Process input events
@@ -197,7 +209,11 @@ main :: proc() {
 				if event.button.button == sdl.BUTTON_LEFT do update_button(&platform.app_input.mouse_left, is_down)
 				if event.button.button == sdl.BUTTON_RIGHT do update_button(&platform.app_input.mouse_right, is_down)
 
+			case .WINDOW_EXPOSED:
+				redraw = true
+
 			case .WINDOW_PIXEL_SIZE_CHANGED:
+				redraw = true
 				log.info("WINDOW_PIXEL_SIZE_CHANGED event fired")
 				new_w := u32(event.window.data1)
 				new_h := u32(event.window.data2)
@@ -215,15 +231,18 @@ main :: proc() {
 		// App update
 		previous_debug_mode := platform.app.debug_mode
 		previous_vsync_mode := platform.app.vsync
+		wake_after = nil
 		if !global_pause {
 			stage_scope(.App_Update)
-			app_update_and_render(
+			app_changed_frame: bool
+			app_changed_frame, wake_after = app_update_and_render(
 				&platform.app,
 				&platform.app_input,
 				dt,
 				platform.gpu_renderer.pixel_width,
 				platform.gpu_renderer.pixel_height,
 			)
+			frame_changed |= app_changed_frame
 		} else {
 			platform.stats.paused_frames += 1
 		}
@@ -248,19 +267,41 @@ main :: proc() {
 			app_running = false
 		}
 
-		{
-			stage_scope(.Texture_Upload)
-			sdl.UpdateTexture(platform.basic_renderer.video_texture, nil, raw_data(pixels), WindowWidth * 4)
+		// While animating, present every frame even if nothing moved: waiting for vsync is
+		// what keeps the loop from spinning.
+		next_wake, has_deadline := wake_after.?
+		animating = has_deadline && next_wake <= 0
+		if frame_changed || animating {
+			redraw = true
 		}
-		{
-			stage_scope(.Render_Commands)
-			sdl.SetRenderDrawColor(platform.basic_renderer.renderer, 0, 0, 0, 255)
-			sdl.RenderClear(platform.basic_renderer.renderer)
-			sdl.RenderTexture(platform.basic_renderer.renderer, platform.basic_renderer.video_texture, nil, nil)
-		}
-		{
-			stage_scope(.Present)
-			sdl.RenderPresent(platform.basic_renderer.renderer)
+
+		if !basic_renderer_window_is_visible() {
+			// Nobody can see a frame, and present can block for a second here (Metal has no
+			// drawable to give). Keep redraw pending and sleep: SDL sends WINDOW_EXPOSED
+			// when the window is back.
+			wake_after, animating = nil, false
+			platform.stats.skipped_frames += 1
+		} else if redraw {
+			if frame_changed {
+				stage_scope(.Texture_Upload)
+				sdl.UpdateTexture(
+					platform.basic_renderer.video_texture,
+					nil,
+					raw_data(platform.app.pixels),
+					WindowWidth * 4,
+				)
+			}
+			{
+				stage_scope(.Render_Commands)
+				basic_renderer_draw()
+			}
+			{
+				stage_scope(.Present)
+				sdl.RenderPresent(platform.basic_renderer.renderer)
+			}
+			frame_changed, redraw = false, false
+		} else {
+			platform.stats.skipped_frames += 1
 		}
 
 		// Sample arenas before the scratch reset. Growth means our initial sizes were too small.
@@ -291,6 +332,37 @@ main :: proc() {
 	platform.stats.loop_ended_at = time_now()
 	run_info_capture_display(&platform.stats.info, platform.basic_renderer.window, platform.basic_renderer.renderer)
 	platform_close_started_at = time_now()
+}
+
+// Blocks until an event is queued or wake_after seconds pass; nil waits for an event
+// only. The event stays in the queue for the input stage.
+wait_for_event :: proc(wake_after: Maybe(f64)) {
+	seconds, has_deadline := wake_after.?
+	if !has_deadline {
+		if !sdl.WaitEvent(nil) {
+			log_sdl_fatal("failed to wait for events")
+		}
+		return
+	}
+	// Round up: waking a fraction of a millisecond early would only wait again.
+	milliseconds := i32(math.ceil(seconds * 1000))
+	// False means the deadline passed, which is a reason to wake like any other.
+	_ = sdl.WaitEventTimeout(nil, milliseconds)
+}
+
+// macOS runs its own event loop while the user drags a window edge, so ours is stuck
+// inside an SDL call until they let go. SDL sends this expose from inside that loop, on
+// the main thread, about 60 times a second. Without a redraw here the last frame stretches.
+live_resize_watch :: proc "c" (userdata: rawptr, event: ^sdl.Event) -> bool {
+	is_live_resize := event.type == .WINDOW_EXPOSED && event.window.data1 == 1
+	if is_live_resize {
+		context = (cast(^runtime.Context)userdata)^
+		trace_scope("live_resize")
+		basic_renderer_draw()
+		sdl.RenderPresent(platform.basic_renderer.renderer)
+		platform.stats.live_resize_frames += 1
+	}
+	return true
 }
 
 time_now :: proc() -> u64 {

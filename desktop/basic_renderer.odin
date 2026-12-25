@@ -22,6 +22,10 @@ basic_renderer_init :: proc() {
 		&basic_renderer.window,
 		&basic_renderer.renderer,
 	)
+	// Present waits for the display, which paces the loop while something animates.
+	if !sdl.SetRenderVSync(basic_renderer.renderer, 1) {
+		log_sdl_warn("no vsync, animation will run unpaced")
+	}
 	// macOS can launch the window behind the terminal; bring it to the front.
 	sdl.RaiseWindow(basic_renderer.window)
 
@@ -50,6 +54,19 @@ basic_renderer_deinit :: proc() {
 	sdl.DestroyRenderer(r.renderer)
 	sdl.DestroyWindow(r.window)
 	sdl.Quit()
+}
+
+// Queues the clear and the video texture; RenderPresent submits them.
+basic_renderer_draw :: proc() {
+	r := &platform.basic_renderer
+	sdl.SetRenderDrawColor(r.renderer, 0, 0, 0, 255)
+	sdl.RenderClear(r.renderer)
+	sdl.RenderTexture(r.renderer, r.video_texture, nil, nil)
+}
+
+basic_renderer_window_is_visible :: proc() -> bool {
+	flags := sdl.GetWindowFlags(platform.basic_renderer.window)
+	return .HIDDEN not_in flags && .MINIMIZED not_in flags && .OCCLUDED not_in flags
 }
 
 basic_renderer_window_size :: proc() -> Vec2i {

@@ -48,6 +48,12 @@ opening media and decoding frames are not implemented yet.
 The desktop app is Odin + SDL3. SDL owns windowing, input, and presentation.
 The current loop displays a dummy pixel buffer through SDL's basic renderer;
 the GPU-renderer implementation is present but not the active rendering path.
+
+The loop is event driven: it sleeps in SDL until there is input or a deadline, and
+presents only when something changed. `app_update_and_render` returns when it wants to
+run again: `0` for the next display frame, a number of seconds, or `nil` to sleep until
+input. Another thread wakes the loop by pushing an SDL event.
+
 Playback, gallery, processing, and custom UI remain future work.
 
 Odin uses context allocators; our C code uses arenas/caller-owned storage. Resource
