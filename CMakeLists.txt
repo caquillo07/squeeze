@@ -45,9 +45,10 @@ add_compile_options(
 # vd.c includes the selected backend: one compiler process, one object.
 add_library(vd_unity OBJECT core/vd/vd.c)
 # Visible to the IDE, but still compiled only through vd.c.
-set_source_files_properties(core/vd/vd_ffmpeg.c core/vd/vd_ffmpeg_memory.c core/vd/vd_stub.c PROPERTIES HEADER_FILE_ONLY ON)
-target_sources(vd_unity PRIVATE core/vd/vd.h core/vd/vd_trace.h core/vd/vd_ffmpeg.c core/vd/vd_ffmpeg_memory.c
-	core/vd/vd_stub.c)
+set_source_files_properties(core/vd/vd_ffmpeg.c core/vd/vd_ffmpeg_media.c core/vd/vd_ffmpeg_memory.c
+	core/vd/vd_stub.c PROPERTIES HEADER_FILE_ONLY ON)
+target_sources(vd_unity PRIVATE core/vd/vd.h core/vd/vd_trace.h core/vd/vd_ffmpeg.c core/vd/vd_ffmpeg_media.c
+	core/vd/vd_ffmpeg_memory.c core/vd/vd_stub.c)
 # Always on the include path: TracyC.h compiles its macros to nothing without TRACY_ENABLE.
 target_include_directories(vd_unity SYSTEM PRIVATE "${CMAKE_SOURCE_DIR}/ext/tracy/public")
 if (VD_TRACY)
@@ -104,6 +105,11 @@ if (VD_BACKEND STREQUAL "ffmpeg")
 	set_target_properties(vd_ffmpeg_smoke PROPERTIES OUTPUT_NAME vd-ffmpeg-smoke)
 	target_include_directories(vd_ffmpeg_smoke SYSTEM PRIVATE "${FFMPEG_PREFIX}/include")
 	list(APPEND vd_tests vd_ffmpeg_smoke)
+	add_executable(vd_media_smoke core/vd/tests/vd_media_smoke.c)
+	set_target_properties(vd_media_smoke PROPERTIES OUTPUT_NAME vd-media-smoke)
+	target_compile_definitions(vd_media_smoke PRIVATE
+		"VD_TEST_MEDIA=\"${CMAKE_SOURCE_DIR}/core/vd/tests/media/bars_bframes_aac.mp4\"")
+	list(APPEND vd_tests vd_media_smoke)
 endif ()
 foreach (test IN LISTS vd_tests)
 	add_dependencies(${test} vd)

@@ -6,6 +6,7 @@
 #elif defined(VD_BACKEND_FFMPEG)
 #include "vd_ffmpeg_memory.c"
 #include "vd_ffmpeg.c"
+#include "vd_ffmpeg_media.c"
 #elif defined(VD_BACKEND_STUB)
 #include "vd_stub.c"
 #else
