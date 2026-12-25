@@ -33,6 +33,9 @@ Clip :: struct {
 	ticks_per_second:  i64,
 	start, end:        i64, // ticks; the first frame's pts, and when the last one is over
 	has_sound:         bool, // and we can decode it
+	sound_problem:     string, // why the sound the file has can't be played; empty when it can
+	sound_track:       int, // the one that plays, counting from 1
+	sound_tracks:      int,
 	bytes:             int, // all video packets together
 	largest_frame:     u32, // bytes
 	hidden_frames:     int, // packets the file says to decode but never show; not in frames
@@ -50,6 +53,11 @@ Clip :: struct {
 // Seconds.
 clip_duration :: proc(clip: ^Clip) -> f64 {
 	return clip_time(clip, clip.end)
+}
+
+// A pts or dts in seconds, as other tools print it. Files don't have to start at zero.
+ticks_to_seconds :: proc(clip: ^Clip, ticks: i64) -> f64 {
+	return f64(ticks) / f64(clip.ticks_per_second)
 }
 
 // Seconds from the start of the clip to a pts or dts.

@@ -146,8 +146,8 @@ timeline_header_draw :: proc(c: ^ui.Context, p: ^Player, axis: Time_Axis, header
 	}
 	frame := clip_frame_at(p.clip, x_to_time(axis, c.input.mouse.x))
 	info := p.clip.frames[frame]
-	pts := clip_time(p.clip, info.pts)
-	dts := clip_time(p.clip, info.dts)
+	pts := ticks_to_seconds(p.clip, info.pts)
+	dts := ticks_to_seconds(p.clip, info.dts)
 	kind_badge(c, ui.rect_centered(ui.cut_left(&bar, 16), {16, 16}), info.kind)
 	ui.cut_left(&bar, 8)
 	text := fmt.tprintf("Frame %d · PTS %.3f · DTS %.3f · %s", frame, pts, dts, format_size(info.size))
@@ -261,7 +261,14 @@ reorder_draw :: proc(c: ^ui.Context, clip: ^Clip, axis: Time_Axis, lane: ui.Rect
 
 audio_draw :: proc(c: ^ui.Context, clip: ^Clip, axis: Time_Axis, lane: ui.Rect) {
 	if !clip.has_sound {
-		ui.draw_text(c, lane, .Caption, c.theme.text_faint, "No sound", .Center)
+		ui.draw_text(
+			c,
+			lane,
+			.Caption,
+			c.theme.text_faint,
+			clip.sound_problem if clip.sound_problem != "" else "No sound",
+			.Center,
+		)
 		return
 	}
 	BarWidth :: 2

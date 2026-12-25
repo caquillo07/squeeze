@@ -86,7 +86,9 @@ demux thread┤
 - A paused player lets go of the audio device after two seconds.
 - A hidden window stops drawing, but sound and decoding go on.
 
-Limits today: MP4 and MOV with H.264 or HEVC video and AAC sound, decoded in software. HDR
+Limits today: MP4 and MOV with H.264 or HEVC video, decoded in software. Sound can be AAC,
+MP3, Opus, AC-3, E-AC-3, ALAC, FLAC or PCM; it always comes out as stereo, and of several
+tracks the first default one plays. When there is sound but none plays, the toolbar says why. HDR
 is not tone mapped. Headphone delay is not measured, so the picture can be ahead of it.
 
 Gallery and processing remain future work.

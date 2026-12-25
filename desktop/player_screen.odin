@@ -27,6 +27,7 @@ kind_colors := [Frame_Kind]ui.Color {
 	.B       = {122, 130, 150, 255},
 }
 
+ProblemColor :: ui.Color{255, 196, 70, 255}
 VideoWellColor :: ui.Color{9, 9, 10, 255}
 GraphColor :: ui.Color{15, 15, 17, 255}
 
@@ -113,8 +114,25 @@ toolbar_draw :: proc(c: ^ui.Context, p: ^Player, area: ui.Rect) {
 	ui.draw_text(c, ui.cut_right(&bar, 130), .Caption, c.theme.text_faint, drawn, .Right)
 
 	if p.state == .Ready {
-		ui.draw_text(c, bar, .Title, c.theme.text, p.clip.name)
+		name_width := ui.text_width(c, .Title, p.clip.name)
+		ui.draw_text(c, ui.cut_left(&bar, name_width + 10), .Title, c.theme.text, p.clip.name)
+		problem := p.clip.sound_problem
+		if p.pipeline.audio_failed {
+			problem = "The audio device didn't open"
+		}
+		if problem != "" {
+			sound_problem_draw(c, bar, problem)
+		}
 	}
+}
+
+// Silence is easy to mistake for a quiet scene, or for a broken player.
+sound_problem_draw :: proc(c: ^ui.Context, area: ui.Rect, problem: string) {
+	bar := area
+	badge := ui.cut_left(&bar, ui.text_width(c, .Caption, problem) + 12)
+	badge = ui.rect_centered(badge, {ui.rect_size(badge).x, 16})
+	ui.draw_rect(c, badge, ui.with_alpha(ProblemColor, 0.16), 4)
+	ui.draw_text(c, badge, .Caption, ProblemColor, problem, .Center)
 }
 
 // The screen without a clip.
@@ -201,7 +219,7 @@ hud_draw :: proc(c: ^ui.Context, p: ^Player, picture: ui.Rect) {
 	ui.cut_left(&inside, 10)
 
 	frame_text := fmt.tprintf("Frame %d", p.frame)
-	time_text := fmt.tprintf("PTS %.3f · %s", clip_time(p.clip, info.pts), format_size(info.size))
+	time_text := fmt.tprintf("PTS %.3f · %s", ticks_to_seconds(p.clip, info.pts), format_size(info.size))
 	ui.draw_text(c, ui.cut_top(&inside, 19), .Strong, ui.White, frame_text)
 	ui.draw_text(c, inside, .Caption, ui.with_alpha(ui.White, 0.75), time_text)
 }

@@ -34,6 +34,9 @@ inspector_draw :: proc(c: ^ui.Context, p: ^Player, panel: ui.Rect) {
 	section_title(c, &area, "Stream")
 	inspector_row(c, p, &area, "Video", clip.video_codec)
 	inspector_row(c, p, &area, "Audio", clip.audio_codec)
+	if clip.sound_tracks > 1 {
+		inspector_row(c, p, &area, "Audio track", fmt.tprintf("%d of %d", clip.sound_track, clip.sound_tracks))
+	}
 	inspector_row(c, p, &area, "Size", fmt.tprintf("%d × %d", clip.width, clip.height), 1)
 	inspector_row(c, p, &area, "Format", clip.pixel_format)
 	inspector_row(c, p, &area, "Color", clip.color)
@@ -56,8 +59,8 @@ inspector_draw :: proc(c: ^ui.Context, p: ^Player, panel: ui.Rect) {
 // Instance keeps the rows of two frames shown at once apart.
 inspect_frame :: proc(c: ^ui.Context, p: ^Player, area: ^ui.Rect, frame, instance: int) {
 	info := p.clip.frames[frame]
-	pts := f64(info.pts) / f64(p.clip.ticks_per_second)
-	dts := f64(info.dts) / f64(p.clip.ticks_per_second)
+	pts := ticks_to_seconds(p.clip, info.pts)
+	dts := ticks_to_seconds(p.clip, info.dts)
 
 	row := inspector_row(c, p, area, "Type", kind_description(info), instance)
 	ui.draw_rect(c, {{row.min.x + 34, row.min.y + 7}, {row.min.x + 41, row.min.y + 14}}, kind_colors[info.kind], 2)

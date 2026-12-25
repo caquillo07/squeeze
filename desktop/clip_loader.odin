@@ -126,6 +126,11 @@ clip_load :: proc(loader: ^Clip_Loader) -> bool {
 	clip.aspect = f32(f64(video.width) * video.pixel_aspect / f64(video.height))
 	clip.ticks_per_second = video.ticks_per_second
 	clip.has_sound = audio.decodable
+	clip.sound_track = int(audio.track)
+	clip.sound_tracks = int(audio.track_count)
+	if audio.present && !audio.decodable {
+		clip.sound_problem = fmt.aprintf("This build has no decoder for %s sound", clip.audio_codec)
+	}
 
 	if !clip_read_frames(loader, int(video.packet_count)) {
 		return false
