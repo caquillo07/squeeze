@@ -35,7 +35,9 @@ static int64_t memory_read(void *user, int64_t offset, void *buffer, int64_t len
 
 static uint8_t file_bytes[256 * 1024];
 static uint32_t pixels[Width * Height];
-static float samples[VD_SOUND_MAX_SAMPLES * VD_SOUND_CHANNELS];
+// Smaller than what a packet decodes to, so sound has to come out in pieces.
+#define SoundCapacity 700
+static float samples[SoundCapacity * VD_SOUND_CHANNELS];
 
 // Sends packets until the decoder has a picture. Returns VD_END after the last one.
 static vd_status next_picture(vd_media *media, vd_decoder *decoder, vd_frame *frame) {
@@ -90,6 +92,7 @@ int main(void) {
 	vd_audio_info audio;
 	vd_media_audio_info(media, &audio);
 	assert(audio.present && audio.decodable && audio.ticks_per_second == 44100);
+	assert(audio.track == 1 && audio.track_count == 1);
 	printf("[VD] %s | %s | %s | %s\n", video.codec, video.pixel_format, video.color, audio.codec);
 
 	// Packets come in decode order: a P frame before the two B frames that refer to it.
@@ -152,8 +155,9 @@ int main(void) {
 	assert(status == VD_OK);
 	int total = 0;
 	float loudest = 0;
+	int64_t next_pts = 0;
 	for (;;) {
-		status = vd_decoder_receive_sound(sound, samples, VD_SOUND_MAX_SAMPLES, &frame, &error);
+		status = vd_decoder_receive_sound(sound, samples, SoundCapacity, &frame, &error);
 		if (status == VD_END) {
 			break;
 		}
@@ -169,7 +173,10 @@ int main(void) {
 		for (int i = 0; i < frame.samples * VD_SOUND_CHANNELS; i += 1) {
 			loudest = samples[i] > loudest ? samples[i] : loudest;
 		}
+		assert(frame.samples > 0 && frame.samples <= SoundCapacity);
+		assert(llabs(frame.pts - next_pts) < audio.ticks_per_second / 1000);
 		total += frame.samples;
+		next_pts = (int64_t)total * audio.ticks_per_second / VD_SOUND_RATE;
 	}
 	assert(abs(total - 2 * VD_SOUND_RATE) < VD_SOUND_RATE / 100);
 	assert(loudest > 0.05f && loudest < 0.5f);

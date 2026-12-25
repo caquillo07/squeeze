@@ -89,16 +89,18 @@ typedef struct vd_video_info {
 	int32_t width;            // of a decoded picture, after rotation
 	int32_t height;
 	int32_t rotation;         // clockwise degrees the decoder turns pictures to stand upright
-	char codec[60];           // "H.264 High, level 4.0"
+	char codec[60];           // "H.264 High L4.0"
 	char pixel_format[32];    // "yuv420p, 8 bit"
 	char color[64];           // "bt709, limited range"
 } vd_video_info;
 
 typedef struct vd_audio_info {
 	int64_t ticks_per_second;
-	bool present;    // the file has sound
-	bool decodable;  // and this build can decode it
-	char codec[62];  // "AAC LC, 48 kHz, stereo"
+	int32_t track;       // of the file's sound tracks, counting from 1; 0 without sound
+	int32_t track_count;
+	bool present;        // the file has sound
+	bool decodable;      // and this build can decode it
+	char codec[62];      // "AAC LC, 48 kHz, stereo"; only the name when not decodable
 } vd_audio_info;
 
 typedef struct vd_packet {
@@ -123,8 +125,9 @@ typedef struct vd_frame {
 typedef struct vd_media vd_media;
 typedef struct vd_decoder vd_decoder;
 
-// Opens a file and picks its best video and audio streams. Fails when there is no video
-// this build can decode. The caller closes *out. The error is required.
+// Opens a file and picks its best video stream. For sound it picks the first track this
+// build can decode, preferring those the file marks as default. Fails when there is no video
+// this build can decode, but not for sound. The caller closes *out. The error is required.
 vd_status vd_media_open(const vd_source *source, vd_media **out, vd_error *error);
 void vd_media_close(vd_media *media); // NULL is fine
 
@@ -166,11 +169,8 @@ vd_status vd_decoder_copy_picture(vd_decoder *decoder, uint32_t *pixels, size_t 
 #define VD_SOUND_RATE 48000
 #define VD_SOUND_CHANNELS 2
 
-// More than any packet of a codec we decode turns into at VD_SOUND_RATE.
-#define VD_SOUND_MAX_SAMPLES 8192
-
-// Decodes the next piece of sound into samples. capacity is in sample frames, and
-// VD_SOUND_MAX_SAMPLES is always enough.
+// Decodes the next piece of sound into samples. capacity is in sample frames. A packet that
+// decodes to more comes out in several pieces, each with its own pts.
 vd_status vd_decoder_receive_sound(
 	vd_decoder *decoder, float *samples, int32_t capacity, vd_frame *out, vd_error *error
 );
@@ -183,7 +183,7 @@ vd_status vd_decoder_receive_sound(
 VD_ASSERT_SIZE(vd_heap_stats, 40);
 VD_ASSERT_SIZE(vd_source, 24);
 VD_ASSERT_SIZE(vd_video_info, 200);
-VD_ASSERT_SIZE(vd_audio_info, 72);
+VD_ASSERT_SIZE(vd_audio_info, 80);
 VD_ASSERT_SIZE(vd_packet, 48);
 VD_ASSERT_SIZE(vd_frame, 16);
 #undef VD_ASSERT_SIZE

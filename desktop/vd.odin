@@ -42,6 +42,8 @@ VD_Video_Info :: struct {
 
 VD_Audio_Info :: struct {
 	ticks_per_second: i64,
+	track:            i32,
+	track_count:      i32,
 	present:          bool,
 	decodable:        bool,
 	codec:            [62]u8,
@@ -68,7 +70,7 @@ VD_Frame :: struct {
 // Same sizes as in vd.h.
 #assert(size_of(VD_Source) == 24)
 #assert(size_of(VD_Video_Info) == 200)
-#assert(size_of(VD_Audio_Info) == 72)
+#assert(size_of(VD_Audio_Info) == 80)
 #assert(size_of(VD_Packet) == 48)
 #assert(size_of(VD_Frame) == 16)
 
@@ -77,7 +79,6 @@ VD_Media :: struct {}
 VD_Decoder :: struct {}
 
 SoundRate :: 48000 // VD_SOUND_RATE
-SoundChunkCapacity :: 8192 // VD_SOUND_MAX_SAMPLES, in sample frames
 Sound_Frame :: [2]f32 // VD_SOUND_CHANNELS
 
 foreign import vd "../build/desktop/libvd.a"

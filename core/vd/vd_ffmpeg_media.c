@@ -8,7 +8,9 @@
 #include <libavutil/common.h>
 #include <libavutil/display.h>
 #include <libavutil/mem.h>
+#include <libavutil/mathematics.h>
 #include <libavutil/pixdesc.h>
+#include <libavutil/samplefmt.h>
 #include <libswresample/swresample.h>
 #include <libswscale/swscale.h>
 #include "vd_trace.h"
@@ -45,6 +47,7 @@ struct vd_decoder {
 
 	// Sound
 	SwrContext *resample;
+	int samples_used; // of the frame; the rest did not fit yet
 	int sample_rate; // what resample was set up for
 	enum AVSampleFormat sample_format;
 	AVChannelLayout layout;
@@ -131,6 +134,32 @@ static int vd_rotation_of(const AVStream *stream) {
 	return quarters * 90;
 }
 
+// Not av_find_best_stream: it goes by bitrate, so next to a stereo track it picks the 5.1
+// one, and we would only mix that down to stereo again.
+static void vd_media_pick_audio(vd_media *media) {
+	media->audio_index = -1;
+	bool picked_default = false;
+	for (unsigned i = 0; i < media->format->nb_streams; i += 1) {
+		AVStream *stream = media->format->streams[i];
+		if (stream->codecpar->codec_type != AVMEDIA_TYPE_AUDIO) {
+			continue;
+		}
+		if (media->audio_index < 0) {
+			media->audio_index = (int)i; // at least there is something to name
+		}
+		if (avcodec_find_decoder(stream->codecpar->codec_id) == NULL || !vd_has_tick_rate(stream)
+			|| stream->codecpar->sample_rate <= 0) {
+			continue;
+		}
+		bool is_default = (stream->disposition & AV_DISPOSITION_DEFAULT) != 0;
+		if (media->audio == NULL || (is_default && !picked_default)) {
+			media->audio = stream;
+			media->audio_index = (int)i;
+			picked_default = is_default;
+		}
+	}
+}
+
 static vd_status vd_media_open_streams(vd_media *media, vd_error *error) {
 	const int IoBufferSize = 64 * 1024;
 	uint8_t *io_buffer = av_malloc((size_t)IoBufferSize);
@@ -180,13 +209,7 @@ static vd_status vd_media_open_streams(vd_media *media, vd_error *error) {
 		return vd_fail(error, "The video's clock does not count whole ticks per second");
 	}
 
-	int audio = av_find_best_stream(media->format, AVMEDIA_TYPE_AUDIO, -1, video, &decoder, 0);
-	if (audio >= 0 && vd_has_tick_rate(media->format->streams[audio])) {
-		media->audio = media->format->streams[audio];
-		media->audio_index = audio;
-	} else {
-		media->audio_index = av_find_best_stream(media->format, AVMEDIA_TYPE_AUDIO, -1, video, NULL, 0);
-	}
+	vd_media_pick_audio(media);
 
 	media->parser = av_parser_init(media->video->codecpar->codec_id);
 	media->parser_codec = avcodec_alloc_context3(NULL);
@@ -251,6 +274,15 @@ static const char *vd_codec_label(enum AVCodecID id) {
 	if (id == AV_CODEC_ID_AAC) {
 		return "AAC";
 	}
+	if (id == AV_CODEC_ID_MP3) {
+		return "MP3";
+	}
+	if (id == AV_CODEC_ID_AC3) {
+		return "AC-3";
+	}
+	if (id == AV_CODEC_ID_EAC3) {
+		return "E-AC-3";
+	}
 	return avcodec_get_name(id);
 }
 
@@ -276,7 +308,7 @@ void vd_media_video_info(const vd_media *media, vd_video_info *out) {
 	// H.264 counts levels in tenths and HEVC in thirtieths.
 	double level = par->codec_id == AV_CODEC_ID_HEVC ? par->level / 30.0 : par->level / 10.0;
 	(void)snprintf(
-		out->codec, sizeof(out->codec), "%s %s, level %.1f",
+		out->codec, sizeof(out->codec), "%s %s L%.1f",
 		vd_codec_label(par->codec_id), profile != NULL ? profile : "", level
 	);
 	const AVPixFmtDescriptor *format = av_pix_fmt_desc_get((enum AVPixelFormat)par->format);
@@ -307,6 +339,14 @@ void vd_media_audio_info(const vd_media *media, vd_audio_info *out) {
 		(void)snprintf(out->codec, sizeof(out->codec), "none");
 		return;
 	}
+	for (unsigned i = 0; i < media->format->nb_streams; i += 1) {
+		if (media->format->streams[i]->codecpar->codec_type == AVMEDIA_TYPE_AUDIO) {
+			out->track_count += 1;
+			if ((int)i == media->audio_index) {
+				out->track = out->track_count;
+			}
+		}
+	}
 	const AVStream *stream = media->format->streams[media->audio_index];
 	const AVCodecParameters *par = stream->codecpar;
 	out->present = true;
@@ -314,15 +354,20 @@ void vd_media_audio_info(const vd_media *media, vd_audio_info *out) {
 	out->ticks_per_second = stream->time_base.den;
 	const char *name = vd_codec_label(par->codec_id);
 	if (!out->decodable) {
-		(void)snprintf(out->codec, sizeof(out->codec), "%s, no decoder", name);
+		if (par->codec_id == AV_CODEC_ID_NONE) {
+			// Not even FFmpeg knows it, so all there is to show is the file's own code for it.
+			char tag[AV_FOURCC_MAX_STRING_SIZE] = {0};
+			name = av_fourcc_make_string(tag, par->codec_tag);
+		}
+		(void)snprintf(out->codec, sizeof(out->codec), "%s", name);
 		return;
 	}
 	char layout[24] = {0};
 	(void)av_channel_layout_describe(&par->ch_layout, layout, sizeof(layout));
 	const char *profile = avcodec_profile_name(par->codec_id, par->profile);
 	(void)snprintf(
-		out->codec, sizeof(out->codec), "%s %s, %g kHz, %s",
-		name, profile != NULL ? profile : "", par->sample_rate / 1000.0, layout
+		out->codec, sizeof(out->codec), "%s%s%s, %g kHz, %s",
+		name, profile != NULL ? " " : "", profile != NULL ? profile : "", par->sample_rate / 1000.0, layout
 	);
 }
 
@@ -503,6 +548,8 @@ void vd_decoder_flush(vd_decoder *decoder) {
 	// The resampler holds the last few samples. Freeing it drops them; the next sound makes
 	// a new one.
 	swr_free(&decoder->resample);
+	av_frame_unref(decoder->frame);
+	decoder->samples_used = 0;
 }
 
 vd_status vd_decoder_send(vd_decoder *decoder, const vd_packet *packet, vd_error *error) {
@@ -661,26 +708,54 @@ static int vd_resampler_prepare(vd_decoder *decoder) {
 vd_status vd_decoder_receive_sound(
 	vd_decoder *decoder, float *samples, int32_t capacity, vd_frame *out, vd_error *error
 ) {
-	vd_status status = vd_decoder_receive(decoder, out, error);
-	if (status != VD_OK) {
-		return status;
+	enum { MaxChannels = 64 }; // what the resampler takes
+	*out = (vd_frame){0};
+	AVFrame *frame = decoder->frame;
+	if (decoder->samples_used >= frame->nb_samples) {
+		decoder->samples_used = 0;
+		vd_status status = vd_decoder_receive(decoder, out, error);
+		if (status != VD_OK) {
+			return status;
+		}
 	}
 	int err = vd_resampler_prepare(decoder);
 	if (err < 0) {
+		decoder->samples_used = frame->nb_samples;
 		return vd_fail_ffmpeg(error, "Could not convert the sound", err);
 	}
-	// The resampler would keep what does not fit, and fall further behind every time.
-	if (swr_get_out_samples(decoder->resample, decoder->frame->nb_samples) > capacity) {
-		return vd_fail(error, "The sound does not fit");
+
+	// Hand over only as many samples as are sure to fit. The resampler would keep the rest,
+	// and fall further behind with every packet.
+	int left = frame->nb_samples - decoder->samples_used;
+	int used = left;
+	while (used > 0 && swr_get_out_samples(decoder->resample, used) > capacity) {
+		used /= 2;
+	}
+	if (used == 0 || frame->ch_layout.nb_channels > MaxChannels) {
+		decoder->samples_used = frame->nb_samples;
+		return vd_fail(error, used == 0 ? "The sound does not fit" : "The sound has too many channels");
+	}
+
+	// Planar sound has a plane per channel, and the others keep all channels in the first.
+	enum AVSampleFormat format = (enum AVSampleFormat)frame->format;
+	bool planar = av_sample_fmt_is_planar(format) != 0;
+	int plane_count = planar ? frame->ch_layout.nb_channels : 1;
+	int sample_bytes = av_get_bytes_per_sample(format) * (planar ? 1 : frame->ch_layout.nb_channels);
+	const uint8_t *in[MaxChannels] = {0};
+	for (int i = 0; i < plane_count; i += 1) {
+		in[i] = frame->extended_data[i] + (ptrdiff_t)decoder->samples_used * sample_bytes;
 	}
 	uint8_t *planes[1] = {(uint8_t *)samples};
-	int count = swr_convert(
-		decoder->resample, planes, capacity,
-		(const uint8_t *const *)decoder->frame->extended_data, decoder->frame->nb_samples
-	);
+	int count = swr_convert(decoder->resample, planes, capacity, in, used);
 	if (count < 0) {
+		decoder->samples_used = frame->nb_samples;
 		return vd_fail_ffmpeg(error, "Could not convert the sound", count);
 	}
+
+	const AVRational sample_time = {1, frame->sample_rate};
+	out->pts = frame->best_effort_timestamp
+		+ av_rescale_q(decoder->samples_used, sample_time, decoder->codec->pkt_timebase);
 	out->samples = count;
+	decoder->samples_used += used;
 	return VD_OK;
 }

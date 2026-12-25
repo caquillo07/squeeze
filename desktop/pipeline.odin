@@ -45,8 +45,9 @@ Picture :: struct {
 }
 
 SoundRingSize :: 32 // chunks; over half a second
+SoundChunkCapacity :: 4096 // sample frames
 
-// What one packet decodes to, usually 1024 sample frames.
+// What one packet decodes to, usually 1024 sample frames. Longer ones take several chunks.
 Sound_Chunk :: struct {
 	start:   i64, // position on the clip's time, in samples at SoundRate
 	count:   int,
@@ -76,6 +77,7 @@ Pipeline :: struct {
 	audio_ticks_per_s: i64,
 	threads:           [3]^sdl.Thread,
 	audio_stream:      ^sdl.AudioStream, // the main thread's; nil while the device is closed
+	audio_failed:      bool, // the main thread's; the device didn't open last time
 
 	// Shared from here on: hold the lock.
 	lock:              sync.Mutex,
@@ -612,12 +614,14 @@ pipeline_open_audio :: proc(p: ^Pipeline) {
 		freq     = SoundRate,
 	}
 	p.audio_stream = sdl.OpenAudioDeviceStream(sdl.AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, audio_callback, p)
+	p.audio_failed = p.audio_stream == nil
 	if p.audio_stream == nil {
 		// Plays on without sound; the clock doesn't need the device.
 		log_sdl_warn("no sound: failed to open the audio device")
 		return
 	}
 	if !sdl.ResumeAudioStreamDevice(p.audio_stream) {
+		p.audio_failed = true
 		log_sdl_warn("no sound: failed to start the audio device")
 	}
 }
