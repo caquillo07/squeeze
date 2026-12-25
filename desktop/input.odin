@@ -20,6 +20,12 @@ InputAction :: enum {
 	CamFlyUp,
 	CamFlyDown,
 	GlobalGamePause,
+	StepBackward,
+	StepForward,
+	ToggleHud,
+	ToggleInspector,
+	ToggleScopes,
+	ToggleTimeline,
 }
 
 
@@ -64,6 +70,14 @@ key_bindings := [InputAction]sdl.Scancode {
 	.CamFlyUp         = .E,
 	.CamFlyDown       = .Q,
 	.GlobalGamePause  = .P,
+
+	// player; ActionA plays and pauses, Cancel unpins the selected frame
+	.StepBackward     = .LEFT,
+	.StepForward      = .RIGHT,
+	.ToggleHud        = .H,
+	.ToggleInspector  = ._1,
+	.ToggleScopes     = ._2,
+	.ToggleTimeline   = ._3,
 }
 
 update_button :: proc(button: ^Button_State, is_down: bool) {

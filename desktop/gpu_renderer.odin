@@ -153,7 +153,7 @@ renderer_enable_vsync :: proc(enable: bool) {
 }
 
 // Draws and presents one frame. Returns false when there was nothing to draw into.
-renderer_present_frame :: proc(frame: ui.Frame) -> bool {
+renderer_present_frame :: proc(player: ^Player, frame: ui.Frame) -> bool {
 	r := &platform.gpu_renderer
 	cmd := sdl.AcquireGPUCommandBuffer(r.device)
 	if cmd == nil {
@@ -177,6 +177,11 @@ renderer_present_frame :: proc(frame: ui.Frame) -> bool {
 	{
 		stage_scope(.Upload)
 		copy_pass := sdl.BeginGPUCopyPass(cmd)
+		if player.picture_changed {
+			stream_texture_upload(copy_pass, player.picture, player.pixels)
+			stream_texture_upload(copy_pass, player.waveform, player.scopes.waveform)
+			player.picture_changed = false
+		}
 		ui_renderer_upload(&r.ui, r.device, copy_pass, frame)
 		sdl.EndGPUCopyPass(copy_pass)
 	}
@@ -213,6 +218,66 @@ renderer_window_size :: proc() -> (size: Vec2, scale: f32) {
 		log_sdl_fatal("failed to get window size")
 	}
 	return {f32(width), f32(height)}, sdl.GetWindowPixelDensity(platform.gpu_renderer.window)
+}
+
+// A texture the CPU rewrites often, like a video frame. RGBA, one u32 per pixel.
+Stream_Texture :: struct {
+	texture:       ^sdl.GPUTexture,
+	transfer:      ^sdl.GPUTransferBuffer,
+	width, height: u32,
+}
+
+stream_texture_create :: proc(width, height: u32) -> Stream_Texture {
+	device := platform.gpu_renderer.device
+	t := Stream_Texture {
+		width  = width,
+		height = height,
+	}
+	t.texture = sdl.CreateGPUTexture(
+		device,
+		sdl.GPUTextureCreateInfo {
+			type = .D2,
+			format = .R8G8B8A8_UNORM,
+			width = width,
+			height = height,
+			layer_count_or_depth = 1,
+			num_levels = 1,
+			usage = {.SAMPLER},
+		},
+	)
+	t.transfer = sdl.CreateGPUTransferBuffer(
+		device,
+		sdl.GPUTransferBufferCreateInfo{usage = .UPLOAD, size = width * height * 4},
+	)
+	if t.texture == nil || t.transfer == nil {
+		log_sdl_fatal("Failed to create stream texture")
+	}
+	return t
+}
+
+stream_texture_upload :: proc(copy_pass: ^sdl.GPUCopyPass, t: Stream_Texture, pixels: []u32) {
+	assert(len(pixels) == int(t.width * t.height))
+	device := platform.gpu_renderer.device
+	// Cycling hands out fresh memory while the GPU still reads the previous frame's.
+	mapped := sdl.MapGPUTransferBuffer(device, t.transfer, true)
+	if mapped == nil {
+		log_sdl_error("Failed to map stream texture")
+		return
+	}
+	mem.copy(mapped, raw_data(pixels), len(pixels) * size_of(u32))
+	sdl.UnmapGPUTransferBuffer(device, t.transfer)
+	sdl.UploadToGPUTexture(
+		copy_pass,
+		sdl.GPUTextureTransferInfo{transfer_buffer = t.transfer, pixels_per_row = t.width, rows_per_layer = t.height},
+		sdl.GPUTextureRegion{texture = t.texture, w = t.width, h = t.height, d = 1},
+		true,
+	)
+}
+
+stream_texture_destroy :: proc(t: Stream_Texture) {
+	device := platform.gpu_renderer.device
+	sdl.ReleaseGPUTexture(device, t.texture)
+	sdl.ReleaseGPUTransferBuffer(device, t.transfer)
 }
 
 load_shader :: proc(

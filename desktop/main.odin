@@ -8,6 +8,7 @@ import "core:log"
 import "core:math"
 import "core:mem"
 import vmem "core:mem/virtual"
+import "core:strings"
 import sdl "ext:odin-sdl3"
 
 WindowAppName :: "vdbg"
@@ -123,8 +124,13 @@ main :: proc() {
 	// Main loop and Frame timing
 	// todo(hector) - make these timings be scope based as well, like niice
 	app_init(&platform.app)
+	defer player_deinit(&platform.app.player)
 
-	platform.stats.info.workload = "one button"
+	platform.stats.info.workload = fmt.aprintf(
+		"fake clip, %d×%d RGBA pictures, nothing decoded",
+		PictureWidth,
+		PictureHeight,
+	)
 
 	if !sdl.AddEventWatch(live_resize_watch, &_ctx) {
 		log_sdl_warn("the window will not redraw during a live resize")
@@ -177,6 +183,11 @@ main :: proc() {
 							update_button(&platform.app_input.buttons[btn], is_down)
 						}
 					}
+				} else if event.key.scancode == key_bindings[.StepBackward] {
+					// Holding an arrow keeps stepping: each repeat is one more press.
+					platform.app_input.buttons[.StepBackward].half_transitions += 2
+				} else if event.key.scancode == key_bindings[.StepForward] {
+					platform.app_input.buttons[.StepForward].half_transitions += 2
 				}
 			case .MOUSE_WHEEL:
 				// if using natural scrolling, convert back to regular
@@ -299,7 +310,7 @@ update_and_present :: proc(input: ^App_Input) -> (wake_after: Maybe(f64), presen
 		platform.cursor = frame.cursor
 		_ = sdl.SetCursor(platform.cursors[frame.cursor])
 	}
-	presented = renderer_present_frame(frame)
+	presented = renderer_present_frame(&platform.app.player, frame)
 	return frame.wake_after, presented
 }
 
@@ -339,6 +350,13 @@ live_resize_watch :: proc "c" (userdata: rawptr, event: ^sdl.Event) -> bool {
 		free_all(context.temp_allocator)
 	}
 	return true
+}
+
+clipboard_set :: proc(text: string) {
+	text_c := strings.clone_to_cstring(text, context.temp_allocator)
+	if !sdl.SetClipboardText(text_c) {
+		log_sdl_warn("failed to copy to the clipboard")
+	}
 }
 
 time_now :: proc() -> u64 {
