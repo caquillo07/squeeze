@@ -149,7 +149,7 @@ Everything currently macOS arm64-specific, so it is not lost when Linux lands:
 - Odin/CLion: debugger setup docs are LLDB/macOS-specific (`docs/references/desktop_debugging.md`)
 
 ## Deferred
-- Pipeline, queue, audio, A/V-drift, and dropped-frame metrics: when those systems exist
+- Per-queue history in the report: it has pictures shown and dropped, late sound and worst drift; the player screen shows the rest live
 - Metal validation/capture and GPU timings: when the GPU renderer is active
 - Whole-process memory polling in-app: platform profilers first
 - Linux profiling workflows: when Linux becomes a supported target
@@ -174,7 +174,7 @@ window was occluded/changing displays) and a 139 ms event-pump block during a mo
 - [x] Keep running continuously (display-paced, vsync on) while anything animates or plays
 - [x] Redraw during live resize via an event watch on expose events (SDL sends them from inside AppKit's resize loop)
 - [x] Report: presented vs skipped frames, time spent waiting for events
-- [ ] A hidden window sleeps, so playback stops with it. Audio will need the app to keep updating without presenting
+- [ ] A hidden window sleeps while its sound plays on. At the end of the clip nobody closes the audio device until the window is back
 - [ ] Re-check idle CPU after the change: Activity Monitor shows ~30% of one core for a static image (all threads; main thread works ~15%). Investigate (Tracy off vs on, Time Profiler by thread) only if it does not drop substantially
 
 ## Next Session
