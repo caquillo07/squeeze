@@ -364,7 +364,11 @@ print_run_report :: proc(stats: ^Run_Stats) {
 	if loop_ms > 0 {
 		wait_share := ticks_to_ms(frames.stages[.Wait].total_ticks) / loop_ms * 100.0
 		present_share := ticks_to_ms(frames.stages[.Present].total_ticks) / loop_ms * 100.0
-		fmt.printf("  Asleep: %.0f%% of loop time. Inside present: %.0f%% (includes waiting)\n", wait_share, present_share)
+		fmt.printf(
+			"  Asleep: %.0f%% of loop time. Inside present: %.0f%% (includes waiting)\n",
+			wait_share,
+			present_share,
+		)
 	}
 	fmt.printf("  Timer resolution: %s\n", strings.trim_space(format_duration_ms(1000.0 / platform.clock_freq)))
 	print_instrumentation_cost(stats)
