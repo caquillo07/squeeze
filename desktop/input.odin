@@ -75,6 +75,7 @@ update_button :: proc(button: ^Button_State, is_down: bool) {
 
 reset_app_input :: proc(input: ^App_Input) {
 	input.mouse_scroll_delta = 0
+	input.mouse_pan_delta = 0
 	input.mouse_position_delta = {}
 	input.mouse_left.half_transitions = 0
 	input.mouse_right.half_transitions = 0

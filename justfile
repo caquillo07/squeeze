@@ -156,7 +156,7 @@ build-desktop: fmt build-shim prepare-sdl prepare-tracy build-shaders
     echo "Desktop binary: $PWD/build/squeeze-desktop"
 
 # Check desktop Odin code with the same collections and selected prebuilt libraries
-check-desktop: build-shim prepare-sdl
+check-desktop: build-shim prepare-sdl build-shaders
     odin check desktop/ {{quote(odin_ext_collection)}} {{odin_tracy_define}}
 
 # Build and run desktop app

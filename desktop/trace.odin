@@ -21,13 +21,15 @@ Stage :: enum {
 	Wait,
 	// Reset input state and drain SDL events.
 	Input,
-	// app_update_and_render call only; not executed while paused.
+	// app_update_and_render call only, which builds the whole UI; not executed while paused.
 	App_Update,
-	// SDL_UpdateTexture call; only when the app changed the video frame.
-	Texture_Upload,
-	// Clear and texture draw submission; not GPU execution.
+	// Getting a swapchain texture to draw into; this is where vsync makes us wait.
+	Acquire,
+	// Copying new pictures, UI rects and glyphs into transfer buffers.
+	Upload,
+	// Recording the render pass; not GPU execution.
 	Render_Commands,
-	// SDL_RenderPresent call; may include vsync/compositor waiting.
+	// Submitting the command buffer, which also presents.
 	Present,
 }
 
@@ -36,7 +38,8 @@ stage_names := [Stage]string {
 	.Wait            = "wait",
 	.Input           = "input",
 	.App_Update      = "app_update",
-	.Texture_Upload  = "texture_upload",
+	.Acquire         = "acquire",
+	.Upload          = "upload",
 	.Render_Commands = "render_commands",
 	.Present         = "present",
 }
@@ -93,6 +96,10 @@ stage_begin :: proc(stage: Stage, loc := #caller_location) -> Stage_Scope {
 stage_end :: proc(scope: Stage_Scope) {
 	tracy.ZoneEnd(scope.zone)
 	stats := &platform.stats
+	if stats.in_live_resize {
+		// The loop is inside Wait, which already counts this time.
+		return
+	}
 	stage_record(&stats.frames.stages[scope.stage], scope.started_at, time_now(), stats.frame_index)
 }
 

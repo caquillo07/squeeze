@@ -1,5 +1,8 @@
 package main
 
+import "../core/ui"
+import "core:fmt"
+
 // math and other stuff
 Vec4 :: [4]f32
 Vec3 :: [3]f32
@@ -21,19 +24,9 @@ App_State :: struct {
 
 	// debug
 	debug_mode: bool,
-
-	// Stand-in for a video until decoding exists: a bar sweeps across a solid frame
-	// while playing, so the loop has something to animate and something to stop.
-	playing:    bool,
-	pixels:     []byte, // RGBA, WindowWidth×WindowHeight
-	bar_x:      f64,
+	ui:         ui.Context,
+	clicks:     int,
 }
-
-BarWidth :: 40
-BarSpeed :: 320 // pixels per second
-
-TestFrameColor :: [4]u8{255, 100, 68, 255}
-TestBarColor :: [4]u8{255, 214, 170, 255}
 
 App_Input :: struct {
 	buttons:              [InputAction]Button_State,
@@ -41,56 +34,52 @@ App_Input :: struct {
 	// Mouse
 	// Accumulated per-frame
 	mouse_scroll_delta:   f32,
+	mouse_pan_delta:      f32, // sideways scroll; positive moves right
 	mouse_position:       Vec2,
 	mouse_position_delta: Vec2,
 	mouse_left:           Button_State,
 	mouse_right:          Button_State,
+
+	// Seconds since startup. Unlike dt it is never capped, so use it for deadlines.
+	time:                 f64,
 }
 
 app_init :: proc(app: ^App_State) {
-	app.pixels = make([]byte, WindowWidth * WindowHeight * 4)
-	fill_columns(app.pixels, 0, WindowWidth, TestFrameColor)
-	fill_columns(app.pixels, 0, BarWidth, TestBarColor)
+	regular_font := #load("fonts/Inter-Regular.otf")
+	semibold_font := #load("fonts/Inter-SemiBold.otf")
+	if ui.init(&app.ui, regular_font, semibold_font, ui.DarkTheme) != nil {
+		panic("Failed to allocate the UI")
+	}
 }
 
-// frame_changed: app.pixels are new and need uploading.
-// wake_after: seconds until the next update if no input arrives first. 0 asks for the
-// next display frame, nil sleeps until there is input.
+// Advances the app and builds its screen. The frame's wake_after says when to call this
+// again if no input arrives first: 0 for the next display frame, nil to sleep until input.
 app_update_and_render :: proc(
 	app: ^App_State,
 	app_input: ^App_Input,
 	dt: f64,
-	window_width, window_height: u32,
-) -> (
-	frame_changed: bool,
-	wake_after: Maybe(f64),
-) {
-	if is_key_pressed(app_input, .ActionA) {
-		app.playing = !app.playing
+	window_size: Vec2,
+	window_scale: f32,
+) -> ui.Frame {
+	ui_input := ui.Input {
+		mouse         = app_input.mouse_position,
+		mouse_down    = button_is_down(app_input.mouse_left),
+		mouse_pressed = button_is_pressed(app_input.mouse_left),
+		scroll        = {app_input.mouse_pan_delta, app_input.mouse_scroll_delta},
 	}
-	if !app.playing {
-		return false, nil
-	}
-
-	old_x := int(app.bar_x)
-	app.bar_x += BarSpeed * dt
-	if app.bar_x > WindowWidth - BarWidth {
-		app.bar_x = 0
-	}
-	new_x := int(app.bar_x)
-	fill_columns(app.pixels, old_x, old_x + BarWidth, TestFrameColor)
-	fill_columns(app.pixels, new_x, new_x + BarWidth, TestBarColor)
-	return true, 0
+	ui.begin(&app.ui, ui_input, window_size, window_scale, dt)
+	hello_screen(app)
+	return ui.end(&app.ui)
 }
 
-fill_columns :: proc(pixels: []byte, first, end: int, color: [4]u8) {
-	for row in 0 ..< WindowHeight {
-		for col in first ..< end {
-			i := (row * WindowWidth + col) * 4
-			pixels[i + 0] = color.r
-			pixels[i + 1] = color.g
-			pixels[i + 2] = color.b
-			pixels[i + 3] = color.a
-		}
+// Placeholder until there is a real screen.
+hello_screen :: proc(app: ^App_State) {
+	c := &app.ui
+	screen := ui.Rect{{0, 0}, c.size}
+	ui.draw_rect(c, screen, c.theme.background)
+	area := ui.rect_centered(screen, {200, 60})
+	ui.draw_text(c, ui.cut_top(&area, 32), .Body, c.theme.text, fmt.tprintf("%d clicks", app.clicks), .Center)
+	if ui.button(c, ui.id("click"), area, "Click") {
+		app.clicks += 1
 	}
 }
