@@ -1,0 +1,77 @@
+# ui
+
+A small immediate-mode UI library. An app draws its whole screen every frame from its own
+state; the library keeps only what has to survive between frames: which widget has the
+mouse, animations, and the glyph atlas.
+
+```text
+app code ──► components ──► draw_* and interact ──► ui.Frame ──► backend ──► GPU
+```
+
+| File | What is in it |
+|---|---|
+| `rect.odin` | `Rect` and the cut procs, which are the whole layout system |
+| `draw.odin` | `Rect_Instance`, the one struct that draws everything |
+| `text.odin` | Text styles, glyph baking, `draw_text` |
+| `ui.odin` | `begin`, `end`, `interact`, `animate` |
+| `components.odin` | Button, toggle, slider, splitter, scroll |
+| `theme.odin` | Colors |
+
+The SDL GPU backend is `desktop/ui_renderer.odin`. The example is the player screen: start
+at `desktop/player_screen.odin`, then `inspector.odin`, `scopes.odin` and `timeline.odin`.
+
+`just test-ui` runs the tests, which need no window.
+
+## One frame
+
+```odin
+ui.begin(&c, input, window_size, pixels_per_unit, dt)
+settings_screen(&c, &app)
+frame := ui.end(&c)
+
+render(frame)              // the backend
+sleep_for(frame.wake_after) // 0: next display frame. nil: until there is input
+```
+
+```odin
+settings_screen :: proc(c: ^ui.Context, app: ^App) {
+	screen := ui.Rect{{0, 0}, c.size}
+	ui.draw_rect(c, screen, c.theme.background)
+
+	area := ui.rect_inset(screen, {20, 20})
+	row := ui.cut_top(&area, 24)
+	ui.toggle(c, ui.id("loop"), ui.cut_right(&row, 40), &app.loop)
+	ui.draw_text(c, row, .Body, c.theme.text, "Loop playback")
+
+	ui.cut_top(&area, 12) // space
+	if ui.button(c, ui.id("reset"), ui.cut_top(&area, 28), "Reset") {
+		app_reset(app)
+	}
+}
+```
+
+## Things to know
+
+- **Ids** name a widget across frames. Two widgets with the same id share hover, drags and
+  animations. Rows of a list pass their index: `ui.id("row", i)`.
+- **Overlap:** the first widget to call `interact` wins the mouse, while the last thing drawn
+  is on top. So ask for input front to back.
+- **Changes show up one frame later** when the part of the screen that shows them was already
+  drawn. `interact` asks for that extra frame by itself. If something else changes state in
+  the middle of a frame, call `request_frame`.
+- **Strings** are read immediately, so `fmt.tprintf` is fine.
+- **Limits** are constants (`MaxRects`, `MaxBatches`, `MaxAnimations`, `AtlasSize`) and all
+  memory is allocated in `init`. Rects past the limit are dropped and counted in
+  `Context.dropped_rects`.
+
+## Writing a backend
+
+Draw each batch in order: set the scissor to `clip`, bind the atlas and the batch's `image`,
+and draw `count` instances from `first`, four vertices each. The two shaders in
+`desktop/shaders/` do the rest. Upload the atlas when `atlas_version` changes.
+
+## Not here
+
+Content-sized layout, text input, scroll bars that can be dragged, keyboard focus, text shaping and kerning,
+characters outside the list in `text.odin`, blur, and accessibility. Each waits for a screen
+that needs it.

@@ -163,6 +163,11 @@ check-desktop: build-shim prepare-sdl
 run-desktop: build-desktop
     ./build/squeeze-desktop
 
+# Test the UI library: input in, draw lists out, no window
+test-ui:
+    cmake -E make_directory build
+    odin test core/ui -out:build/ui-test
+
 # ── Dependencies ─────────────────────────────
 
 # Build matching vendored dependencies explicitly (run once per configuration)
