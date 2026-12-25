@@ -163,6 +163,16 @@ check-desktop: build-shim prepare-sdl build-shaders
 run-desktop file="": build-desktop
     ./build/squeeze-desktop {{ if file == "" { "" } else { quote(file) } }}
 
+# Test loading, seeking and playback without a window: just test-player ~/Movies/clip.mp4
+test-player file="core/vd/tests/media/bars_bframes_aac.mp4": build-shim prepare-sdl build-shaders
+    #!/usr/bin/env bash
+    set -euo pipefail
+    sdl_link_flags=$(< build/desktop/sdl-link-flags)
+    # One test at a time: they measure time, and share the cores with the decoder.
+    odin test desktop/ {{quote(odin_ext_collection)}} -out:build/player-test -debug \
+        -define:SQUEEZE_TEST_MEDIA={{quote(file)}} -define:ODIN_TEST_THREADS=1 \
+        -extra-linker-flags:"$sdl_link_flags"
+
 # Test the UI library: input in, draw lists out, no window
 test-ui:
     cmake -E make_directory build
