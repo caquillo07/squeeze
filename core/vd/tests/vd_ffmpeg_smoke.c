@@ -18,13 +18,16 @@ int main(void) {
 		const AVInputFormat *mov = av_find_input_format("mov");
 		assert(mov != NULL);
 
-		const AVCodec *codec = avcodec_find_decoder(AV_CODEC_ID_H264);
-		assert(codec != NULL);
-		AVCodecContext *decoder = avcodec_alloc_context3(codec);
-		assert(decoder != NULL);
-		int err = avcodec_open2(decoder, codec, NULL);
-		assert(err == 0);
-		avcodec_free_context(&decoder);
+		const enum AVCodecID codec_ids[] = {AV_CODEC_ID_H264, AV_CODEC_ID_HEVC, AV_CODEC_ID_AAC};
+		for (int i = 0; i < 3; i += 1) {
+			const AVCodec *codec = avcodec_find_decoder(codec_ids[i]);
+			assert(codec != NULL);
+			AVCodecContext *decoder = avcodec_alloc_context3(codec);
+			assert(decoder != NULL);
+			int err = avcodec_open2(decoder, codec, NULL);
+			assert(err == 0);
+			avcodec_free_context(&decoder);
+		}
 
 		AVFormatContext *format = avformat_alloc_context();
 		assert(format != NULL);

@@ -37,7 +37,10 @@ flags=(
     --disable-everything
     --enable-avformat --enable-avcodec --enable-avutil
     --enable-swscale --enable-swresample
-    --enable-demuxer=mov --enable-decoder=h264 --enable-parser=h264
+    --enable-demuxer=mov
+    --enable-decoder=h264,hevc,aac --enable-parser=h264,hevc
+    # Decodes on every core. --disable-autodetect would otherwise leave threads out.
+    --enable-pthreads
     --enable-protocol=file
     # Route libavutil's allocator through VD's counting/Tracy hooks (core/vd/vd_ffmpeg_memory.c).
     # configure detects posix_memalign by linking against vd_posix_memalign, which only
