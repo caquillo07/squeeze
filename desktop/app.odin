@@ -62,7 +62,7 @@ app_update_and_render :: proc(
 	window_scale: f32,
 ) -> ui.Frame {
 	player := &app.player
-	player_update(player, app_input, dt)
+	player_update(player, app_input)
 
 	ui_input := ui.Input {
 		mouse         = app_input.mouse_position,
@@ -74,10 +74,9 @@ app_update_and_render :: proc(
 	player_screen(&app.ui, player)
 	frame := ui.end(&app.ui)
 
-	if player.playing {
-		frame.wake_after = 0
-	} else if frame.wake_after == nil && player.now < player.copied_until {
-		frame.wake_after = player.copied_until - player.now
+	player_wake, player_has_deadline := player_wake_after(player).?
+	if player_has_deadline {
+		frame.wake_after = min(player_wake, frame.wake_after.? or_else player_wake)
 	}
 	return frame
 }

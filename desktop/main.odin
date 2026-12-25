@@ -8,6 +8,7 @@ import "core:log"
 import "core:math"
 import "core:mem"
 import vmem "core:mem/virtual"
+import "core:os"
 import "core:strings"
 import sdl "ext:odin-sdl3"
 
@@ -124,13 +125,10 @@ main :: proc() {
 	// Main loop and Frame timing
 	// todo(hector) - make these timings be scope based as well, like niice
 	app_init(&platform.app)
-	defer player_deinit(&platform.app.player)
-
-	platform.stats.info.workload = fmt.aprintf(
-		"fake clip, %d×%d RGBA pictures, nothing decoded",
-		PictureWidth,
-		PictureHeight,
-	)
+	defer player_close(&platform.app.player)
+	if len(os.args) > 1 {
+		player_open(&platform.app.player, os.args[1])
+	}
 
 	if !sdl.AddEventWatch(live_resize_watch, &_ctx) {
 		log_sdl_warn("the window will not redraw during a live resize")
@@ -209,6 +207,9 @@ main :: proc() {
 				if event.button.button == sdl.BUTTON_LEFT do update_button(&platform.app_input.mouse_left, is_down)
 				if event.button.button == sdl.BUTTON_RIGHT do update_button(&platform.app_input.mouse_right, is_down)
 
+			case .DROP_FILE:
+				player_open(&platform.app.player, string(event.drop.data))
+
 			case .WINDOW_MOUSE_LEAVE:
 				// Nothing is under the pointer any more.
 				platform.app_input.mouse_position = {-1000, -1000}
@@ -218,6 +219,8 @@ main :: proc() {
 
 		if button_is_pressed(platform.app_input.buttons[.GlobalGamePause]) {
 			global_pause = !global_pause
+			// The player runs on threads of its own, which would play on.
+			platform.app.player.playing = false
 		}
 
 		// App update
@@ -288,6 +291,7 @@ main :: proc() {
 		free_all(context.temp_allocator)
 	}
 	platform.stats.loop_ended_at = time_now()
+	run_info_capture_clip(&platform.stats.info, &platform.app.player)
 	run_info_capture_display(&platform.stats.info, platform.gpu_renderer.window, platform.gpu_renderer.device)
 	platform_close_started_at = time_now()
 }
@@ -350,6 +354,15 @@ live_resize_watch :: proc "c" (userdata: rawptr, event: ^sdl.Event) -> bool {
 		free_all(context.temp_allocator)
 	}
 	return true
+}
+
+// Makes the loop run once, from any thread. The event itself means nothing.
+wake_main_loop :: proc() {
+	event: sdl.Event
+	event.type = .USER
+	if !sdl.PushEvent(&event) {
+		log_sdl_warn("failed to wake the main loop")
+	}
 }
 
 clipboard_set :: proc(text: string) {

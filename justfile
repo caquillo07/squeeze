@@ -159,9 +159,9 @@ build-desktop: fmt build-shim prepare-sdl prepare-tracy build-shaders
 check-desktop: build-shim prepare-sdl build-shaders
     odin check desktop/ {{quote(odin_ext_collection)}} {{odin_tracy_define}}
 
-# Build and run desktop app
-run-desktop: build-desktop
-    ./build/squeeze-desktop
+# Build and run desktop app, optionally with a video: just run-desktop ~/Movies/clip.mp4
+run-desktop file="": build-desktop
+    ./build/squeeze-desktop {{ if file == "" { "" } else { quote(file) } }}
 
 # Test the UI library: input in, draw lists out, no window
 test-ui:
