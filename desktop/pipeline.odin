@@ -336,7 +336,11 @@ demux_thread :: proc "c" (data: rawptr) -> c.int {
 		error: VD_Error
 		status := VD_Status.Ok
 		if seek {
-			status = vd_media_seek(p.media, seek_key, &error)
+			if seek_key == p.clip.frames[p.clip.keyframes[0]].pts {
+				status = vd_media_rewind(p.media, &error)
+			} else {
+				status = vd_media_seek(p.media, seek_key, &error)
+			}
 			ended = false
 		}
 		if status == .Ok {

@@ -468,6 +468,27 @@ vd_status vd_media_seek(vd_media *media, int64_t pts, vd_error *error) {
 	return VD_OK;
 }
 
+vd_status vd_media_rewind(vd_media *media, vd_error *error) {
+	// FFmpeg moves every stream to the time of the one it is given, so give it the one that
+	// starts first.
+	const AVStream *first = media->video;
+	const AVIndexEntry *start = avformat_index_get_entry(media->video, 0);
+	const AVIndexEntry *sound = media->audio != NULL ? avformat_index_get_entry(media->audio, 0) : NULL;
+	if (start != NULL && sound != NULL
+		&& av_compare_ts(sound->timestamp, media->audio->time_base, start->timestamp, media->video->time_base) < 0) {
+		first = media->audio;
+		start = sound;
+	}
+	if (start == NULL) {
+		return vd_fail(error, "Could not go back to the start");
+	}
+	int err = av_seek_frame(media->format, first->index, start->timestamp, AVSEEK_FLAG_BACKWARD);
+	if (err < 0) {
+		return vd_fail_ffmpeg(error, "Could not go back to the start", err);
+	}
+	return VD_OK;
+}
+
 // ── Decoding ────────────────────────────────
 
 vd_status vd_decoder_open(const vd_media *media, vd_stream stream, vd_decoder **out, vd_error *error) {

@@ -145,6 +145,11 @@ void vd_packet_release(vd_packet *packet); // releasing twice is fine
 // streams. Flush the decoders before sending them what comes next.
 vd_status vd_media_seek(vd_media *media, int64_t pts, vd_error *error);
 
+// Goes back to the first packet of every stream. Use it instead of a seek to the first
+// keyframe, which skips the sound packets from before it. Codecs like AAC need those to
+// get going: without them the first 20 ms or so of sound are missing.
+vd_status vd_media_rewind(vd_media *media, vd_error *error);
+
 // The decoder keeps nothing of media, which may be used or closed on another thread as
 // soon as this returns. The caller closes *out.
 vd_status vd_decoder_open(const vd_media *media, vd_stream stream, vd_decoder **out, vd_error *error);

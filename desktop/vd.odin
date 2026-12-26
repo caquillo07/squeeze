@@ -102,6 +102,7 @@ foreign vd {
 	vd_media_read :: proc(media: ^VD_Media, out: ^VD_Packet, error: ^VD_Error) -> VD_Status ---
 	vd_packet_release :: proc(packet: ^VD_Packet) ---
 	vd_media_seek :: proc(media: ^VD_Media, pts: i64, error: ^VD_Error) -> VD_Status ---
+	vd_media_rewind :: proc(media: ^VD_Media, error: ^VD_Error) -> VD_Status ---
 
 	vd_decoder_open :: proc(media: ^VD_Media, stream: VD_Stream, out: ^^VD_Decoder, error: ^VD_Error) -> VD_Status ---
 	vd_decoder_close :: proc(decoder: ^VD_Decoder) ---

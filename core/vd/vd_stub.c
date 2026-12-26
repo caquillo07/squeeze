@@ -75,6 +75,11 @@ vd_status vd_media_seek(vd_media *media, int64_t pts, vd_error *error) {
 	return vd_stub_unavailable(error);
 }
 
+vd_status vd_media_rewind(vd_media *media, vd_error *error) {
+	(void)media;
+	return vd_stub_unavailable(error);
+}
+
 vd_status vd_decoder_open(const vd_media *media, vd_stream stream, vd_decoder **out, vd_error *error) {
 	(void)media;
 	(void)stream;

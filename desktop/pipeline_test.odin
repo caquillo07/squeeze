@@ -13,6 +13,7 @@ import sdl "ext:odin-sdl3"
 //	just test-player ~/Movies/clip.mp4
 
 TEST_MEDIA :: #config(SQUEEZE_TEST_MEDIA, "core/vd/tests/media/bars_bframes_aac.mp4")
+TEST_MEDIA_NO_B_FRAMES :: "core/vd/tests/media/red_aac_48k.mp4"
 
 Test_Player :: struct {
 	loader:    Clip_Loader,
@@ -21,9 +22,9 @@ Test_Player :: struct {
 	on_screen: ^Picture,
 }
 
-test_player_open :: proc(t: ^testing.T, p: ^Test_Player) -> bool {
+test_player_open :: proc(t: ^testing.T, p: ^Test_Player, path := TEST_MEDIA) -> bool {
 	platform.clock_freq = f64(sdl.GetPerformanceFrequency())
-	clip_loader_start(&p.loader, TEST_MEDIA)
+	clip_loader_start(&p.loader, path)
 	for clip_loader_state(&p.loader) == .Loading {
 		time.sleep(time.Millisecond)
 	}
@@ -178,6 +179,76 @@ test_playback_stays_in_sync :: proc(t: ^testing.T) {
 	later := pipeline_status(p.pipeline)
 	if p.clip.end - p.clip.start > 3 * p.clip.ticks_per_second {
 		testing.expect(t, later.counters.dropped > status.counters.dropped, "a hidden window doesn't stop decoding")
+	}
+}
+
+// What a plain read from the start of the file decodes to.
+test_first_sound :: proc(t: ^testing.T, p: ^Test_Player, out: []Sound_Frame) {
+	media: ^VD_Media
+	decoder: ^VD_Decoder
+	error: VD_Error
+	defer vd_media_close(media)
+	defer vd_decoder_close(decoder)
+	testing.expect_value(t, vd_media_open(&p.loader.source, &media, &error), VD_Status.Ok)
+	testing.expect_value(t, vd_decoder_open(media, .Audio, &decoder, &error), VD_Status.Ok)
+	vd_media_select(media, false, true)
+
+	samples: [SoundChunkCapacity]Sound_Frame
+	filled := 0
+	for filled < len(out) {
+		sound: VD_Frame
+		status := vd_decoder_receive_sound(decoder, raw_data(samples[:]), len(samples), &sound, &error)
+		if status == .Ok {
+			filled += copy(out[filled:], samples[:sound.samples])
+			continue
+		}
+		packet: VD_Packet
+		if status != .Needs_Packet || vd_media_read(media, &packet, &error) != .Ok {
+			testing.expect(t, false, "the test clip has enough sound")
+			return
+		}
+		_ = vd_decoder_send(decoder, &packet, &error)
+		vd_packet_release(&packet)
+	}
+}
+
+// The first sound of the file plays from its first sample, at first and after coming back.
+@(test)
+test_start_has_all_its_sound :: proc(t: ^testing.T) {
+	for path in ([?]string{TEST_MEDIA_NO_B_FRAMES, "core/vd/tests/media/bars_bframes_aac.mp4"}) {
+		p := new(Test_Player)
+		defer free(p)
+		defer test_player_close(p)
+		if !test_player_open(t, p, path) {
+			return
+		}
+		expected: [4096]Sound_Frame
+		test_first_sound(t, p, expected[:])
+
+		for frame in ([?]int{0, 30, 0}) {
+			pipeline_seek(p.pipeline, frame, clip_frame_time(p.clip, frame))
+			if !testing.expect(t, test_player_wait(p, frame)) {
+				return
+			}
+			if frame != 0 {
+				continue
+			}
+			pipeline_set_gain(p.pipeline, 1)
+			has_sound := p.clip.has_sound
+			p.clip.has_sound = false // so that no device opens
+			pipeline_play(p.pipeline, 0)
+			p.clip.has_sound = has_sound
+			p.pipeline.gain = 1 // no fade in
+			time.sleep(50 * time.Millisecond) // for the sound to be decoded
+
+			played: [len(expected)]Sound_Frame
+			pipeline_fill_sound(p.pipeline, played[:], 0)
+			difference: f32
+			for sample, i in played {
+				difference = max(difference, abs(sample[0] - expected[i][0]))
+			}
+			testing.expectf(t, difference < 0.001, "%s: the sound differs by %f", path, difference)
+		}
 	}
 }
 

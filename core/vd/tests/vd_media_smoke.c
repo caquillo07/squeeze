@@ -151,7 +151,7 @@ int main(void) {
 	status = vd_decoder_open(media, VD_STREAM_AUDIO, &sound, &error);
 	assert(status == VD_OK);
 	vd_media_select(media, false, true);
-	status = vd_media_seek(media, 0, &error);
+	status = vd_media_rewind(media, &error);
 	assert(status == VD_OK);
 	int total = 0;
 	float loudest = 0;
