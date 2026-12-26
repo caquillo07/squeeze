@@ -24,16 +24,32 @@ NSApplication :: struct {
 	using _: intrinsics.objc_object,
 }
 
+@(objc_class = "NSMenu")
+NSMenu :: struct {
+	using _: intrinsics.objc_object,
+}
+
+@(objc_class = "NSMenuItem")
+NSMenuItem :: struct {
+	using _: intrinsics.objc_object,
+}
+
 // SDL's Window menu closes the window with Command+W. In an app with tabs that closes a tab, and
-// the window gets Shift+Command+W. A message to nil does nothing, so a menu that isn't there is
-// fine.
+// the window gets Shift+Command+W. Nothing happens when there is no such menu, because a message
+// to nil does nothing and returns nil.
 system_set_up_menu :: proc() {
-	Object :: ^intrinsics.objc_object
 	ShiftCommand :: uint(1 << 17 | 1 << 20) // NSEventModifierFlagShift and Command
-	app := intrinsics.objc_send(Object, NSApplication, "sharedApplication")
-	menu := intrinsics.objc_send(Object, app, "windowsMenu")
-	close := intrinsics.objc_send(Object, menu, "itemAtIndex:", int(0))
-	intrinsics.objc_send(nil, close, "setKeyEquivalentModifierMask:", ShiftCommand)
+	app := intrinsics.objc_send(^NSApplication, NSApplication, "sharedApplication")
+	menu := intrinsics.objc_send(^NSMenu, app, "windowsMenu")
+	// SDL gives the item no target, so that it goes to the window in front.
+	target: ^intrinsics.objc_object
+	action := intrinsics.objc_find_selector("performClose:")
+	index := intrinsics.objc_send(int, menu, "indexOfItemWithTarget:andAction:", target, action)
+	if index < 0 {
+		return // asking for an item that isn't there is an exception
+	}
+	item := intrinsics.objc_send(^NSMenuItem, menu, "itemAtIndex:", index)
+	intrinsics.objc_send(nil, item, "setKeyEquivalentModifierMask:", ShiftCommand)
 }
 
 // ── Files ───────────────────────────────────
