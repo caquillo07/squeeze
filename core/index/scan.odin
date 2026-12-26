@@ -62,9 +62,10 @@ scan_destroy :: proc(scan: ^Scan) {
 // Where the scanner is.
 @(private)
 Cursor :: struct {
-	text: string,
-	at:   int,
-	line: int,
+	text:        string,
+	at:          int,
+	line:        int,
+	no_literals: bool, // in front of a block: the { after if x == Name doesn't belong to the name
 }
 
 scan_file :: proc(scan: ^Scan, text: string) {

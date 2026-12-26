@@ -1,7 +1,8 @@
 # The code index
 
 The editor can go to a symbol by a part of its name, and from a name to where it is declared.
-[`core/index`](../../core/index/index.odin) finds those places, for Odin, by name. It knows no types.
+[`core/index`](../../core/index/index.odin) finds those places, for Odin, by name. Types are only worked
+out for a name somebody clicks on, and only the ones that name hangs on.
 
 ![Go to symbol](../images/editor_go_to_symbol.png)
 
@@ -65,8 +66,8 @@ from the start, on all cores, and there are more than 20 of them, so most of the
 | **Drop:** dumb mode | An answer comes from whatever has been read so far |
 | **Drop:** all cores | One thread, asleep unless there is something to look at |
 
-What makes this possible is doing much less, not doing the same thing better. IntelliJ knows types,
-finds usages and completes names in dozens of languages. This finds declarations in one.
+What makes this possible is doing much less, not doing the same thing better. IntelliJ knows all
+types, finds usages and completes names in dozens of languages. This finds declarations in one.
 
 ## How it works
 
@@ -78,6 +79,38 @@ finds usages and completes names in dozens of languages. This finds declarations
 - **While typing:** nothing. The open file is scanned again when somebody asks for a symbol.
 - **A changed import:** the packages that are new get read. Those no longer imported stay until the
   editor closes.
+
+## Types, on a click
+
+For `person.name` the type of `person` says where to look, and for `mode = .Fast` it's the type of
+`mode`. [`types.odin`](../../core/index/types.odin) works that out when somebody goes to the
+definition, and forgets it again right after.
+
+![A click on .Closed, and where it goes](../images/editor_go_to_enum_value.png)
+
+- **A type is a place in the code.** It's never turned into a tree or a table. The type of `person` is
+  the file and the byte where `^Person` is written. The name there leads to `Person :: struct {`
+  through the index, and the field is found by reading what is between the brackets.
+- **One step leads to the next.** `x := get().list[0]` takes the result of `get`, then the
+  field, then what's in the brackets. Each file on the way is read from disk, usually one to five.
+- **For `.Fast` it looks at what is around it:** the other side of `==`, the field or parameter it's
+  for, the `switch`, the result of the procedure.
+- **The `a` of a color** isn't declared anywhere when `Color :: [4]u8`. It goes to `Color`, which
+  says what it is.
+- **It checks nothing.** So half-typed code is fine, and when it can't tell, it says so.
+
+It costs nothing until then: no memory in the index, and no work while reading or typing. It does
+cost code: `core/index` went from about 1,550 lines to 3,370.
+
+What was tried and left out, because it found next to nothing in 9,000 lines of Squeeze and 38,000 of
+Odin's core:
+
+| | Names it found | Lines |
+|---|---|---|
+| `[]$T` and `Queue($T)` in a parameter, worked out from the argument | 2 | 70 |
+| Picking the right one of `proc{a, b}` by the number of arguments | 0 | 35 |
+| Skipping `when ODIN_OS == ...` blocks for other systems | 55 | 55 |
+| `maybe.?.field` | 5 | 10 |
 
 ## Numbers
 
@@ -94,22 +127,35 @@ measured on a Mac. To do that: `just bench-index ~/some/folder`.
 | One file changed | 18 ms | 7 ms |
 | `vendor:raylib` imported | 19 ms | |
 | A letter typed in the search | 0.7 to 1.6 ms | 5 to 13 ms |
+| Go to definition, most names | 0.03 ms | 0.1 ms |
+| Go to definition, the slowest of all names | 1.5 ms | 8 ms |
 | Memory | 0.9 MB | 8.2 MB |
 
 The whole editor with Squeeze open takes 126 MB with the index and 125 MB without, and nearly all of
 that is the window and the graphics driver. At rest it uses no CPU either way, and typing costs
-the same.
+the same. Going to a definition takes up to 1 MB more, until it's there.
 
 ## What it gets wrong
 
-Checked against [ols](https://github.com/DanielGavin/ols), which knows types, on every name in
-`desktop/` and `core/ui` that ols has an answer for (13,437):
+Checked against [ols](https://github.com/DanielGavin/ols), Odin's language server, on every name it has
+an answer for. That's how many go to the same place:
 
-- **79%** go to the same place.
-- **16%** are fields and enum values (`person.name`, `.Left`). Those take types, so it says that.
-- **4%** aren't found: mostly the field names in `Point{x = 1}` and `call(x = 1)`.
-- **0.5%** go somewhere else or show a list with the right place in it. When a local has the same name
-  as the field in `Point{x = 1}`, it goes to the local. In `x := x + 1` the second `x` goes to the new one, not to the one before.
+| | Names | By name only | With types on a click |
+|---|---|---|---|
+| Squeeze: `desktop/`, `core/ui`, `core/index` | 19,358 | 79% | 98% |
+| 11 packages of Odin's core, also used to find mistakes | 63,305 | 80% | 97% |
+| 21 others and the demo, only looked at after | 71,100 | 88% | 97% |
+
+Most of what is left in Squeeze are words like `import` and `private`, which `ols` also has a
+place for, and places where `ols` points at the wrong line. What this really can't do:
+
+- **`any`:** its `data` and `id` are built into the language.
+- **Generic code on itself:** in `proc(list: []$T)`, nobody knows what `T` is. From the outside it works
+  for `$T: typeid`, `x: $T` and `Box(int)`.
+- **`list.allocator`** of a dynamic array.
+- **Code for several systems in one file:** in a `when ODIN_OS == ...` it can pick the wrong block.
+- **Another file with changes that aren't saved:** its types are read from disk.
+- **A `proc{a, b}`** counts as the first one in it, when it returns something or takes a `name = value`.
 
 A name with several declarations shows them all, best first, like the same procedure for each system
 when none of them is this one.

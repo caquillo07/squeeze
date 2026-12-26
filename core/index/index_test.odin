@@ -222,7 +222,11 @@ test_folder :: proc(t: ^testing.T, name: string) -> (root, odin: string) {
 		"package a\nimport \"core:os\"\nimport my \"ext:lib\"\nmain :: proc() {\n\tos.open()\n}",
 	)
 	write_file(base, "root/other.odin", "package a\n@(private=\"file\")\nhelper :: 1\nshared :: 2")
-	write_file(base, "root/ext/lib/lib.odin", "package lib\nthing :: 1")
+	write_file(
+		base,
+		"root/ext/lib/lib.odin",
+		"package lib\nthing :: 1\nShape :: struct {size: Size}\nSize :: struct {\n\twidth: int}\nshape :: proc() -> Shape {}",
+	)
 	write_file(base, "root/.git/no.odin", "package no\nno :: 1")
 	return strings.concatenate(
 		{base, "/root"},
@@ -340,31 +344,8 @@ search_puts_the_best_first :: proc(t: ^testing.T) {
 }
 
 // ‸ is the caret, and « where it should go. Without a « there is nothing to find.
-@(test)
-definition_of_a_local_name :: proc(t: ^testing.T) {
-	cases := []string {
-		"f :: proc(«a: int) {\n\tx := ‸a\n}",
-		"f :: proc(a: int) -> («b: int) {\n\t‸b = 1\n}",
-		"f :: proc(x, «a: int) {\n\tx := a‸\n}",
-		"f :: proc() {\n\ta := 1\n\t{\n\t\t«a := 2\n\t\tx := ‸a\n\t}\n}",
-		"f :: proc() {\n\t«a := 1\n\t{\n\t\ta := 2\n\t}\n\tx := ‸a\n}",
-		"f :: proc() {\n\tx, «a := 1, 2\n\tx = ‸a\n}",
-		"f :: proc(a: int) {\n\tfor «a in b {\n\t\tx := ‸a\n\t}\n}",
-		"f :: proc(«a: int) {\n\tfor a in b {\n\t}\n\tx := ‸a\n}",
-		"f :: proc() {\n\tfor &x, «a in b {\n\t\tx := ‸a\n\t}\n}",
-		"f :: proc() {\n\tif «a := g(); a {\n\t} else {\n\t\tx := ‸a\n\t}\n}",
-		"f :: proc() {\n\tif c do return\n\t«a := 1\n\tfor x in b {}\n\ty := ‸a\n}",
-		"f :: proc() {\n\tswitch «a in b {\n\tcase int:\n\t\tx := ‸a\n\t}\n}",
-		"f :: proc($«T: typeid) -> ‸T {}",
-		"f :: proc(x: []$«T) -> ‸T {}",
-		"«a :: 1\nf :: proc() {\n\tx := b[a:c]\n\ty := b ? a : c\n\tswitch x {\n\tcase a:\n\t}\n\tz := ‸a\n}",
-		"«a :: 1\nf :: proc() {\n\tS :: struct {\n\t\ta: int,\n\t}\n\tx := ‸a\n}",
-		"«a :: 1\ng :: proc(a: int) {\n}\nf :: proc() {\n\tx := ‸a // a :=\n}",
-		"f :: proc() {\n\tx := v.‸a\n}",
-		"f :: proc() {\n\tx := .‸a\n}",
-		"f :: proc() {\n\tx := g().‸a\n}",
-		"f :: proc() {\n\tx := ‸a\n}",
-	}
+@(private = "file")
+expect_definitions :: proc(t: ^testing.T, cases: []string) {
 	for marked, i in cases {
 		caret := strings.index(marked, "‸")
 		target := strings.index(marked, "«")
@@ -392,6 +373,151 @@ definition_of_a_local_name :: proc(t: ^testing.T) {
 			found.places,
 			line,
 		)
+	}
+}
+@(test)
+definition_of_a_local_name :: proc(t: ^testing.T) {
+	cases := []string {
+		"f :: proc(«a: int) {\n\tx := ‸a\n}",
+		"f :: proc(a: int) -> («b: int) {\n\t‸b = 1\n}",
+		"f :: proc(x, «a: int) {\n\tx := a‸\n}",
+		"f :: proc() {\n\ta := 1\n\t{\n\t\t«a := 2\n\t\tx := ‸a\n\t}\n}",
+		"f :: proc() {\n\t«a := 1\n\t{\n\t\ta := 2\n\t}\n\tx := ‸a\n}",
+		"f :: proc() {\n\tx, «a := 1, 2\n\tx = ‸a\n}",
+		"f :: proc(a: int) {\n\tfor «a in b {\n\t\tx := ‸a\n\t}\n}",
+		"f :: proc(«a: int) {\n\tfor a in b {\n\t}\n\tx := ‸a\n}",
+		"f :: proc() {\n\tfor &x, «a in b {\n\t\tx := ‸a\n\t}\n}",
+		"f :: proc() {\n\tif «a := g(); a {\n\t} else {\n\t\tx := ‸a\n\t}\n}",
+		"f :: proc() {\n\tif c do return\n\t«a := 1\n\tfor x in b {}\n\ty := ‸a\n}",
+		"f :: proc() {\n\tswitch «a in b {\n\tcase int:\n\t\tx := ‸a\n\t}\n}",
+		"f :: proc($«T: typeid) -> ‸T {}",
+		"f :: proc(x: []$«T) -> ‸T {}",
+		"«a :: 1\nf :: proc() {\n\tx := b[a:c]\n\ty := b ? a : c\n\tswitch x {\n\tcase a:\n\t}\n\tz := ‸a\n}",
+		"«a :: 1\nf :: proc() {\n\tS :: struct {\n\t\ta: int,\n\t}\n\tx := ‸a\n}",
+		"«a :: 1\ng :: proc(a: int) {\n}\nf :: proc() {\n\tx := ‸a // a :=\n}",
+		"f :: proc() {\n\tx := v.‸a\n}",
+		"f :: proc() {\n\tx := .‸a\n}",
+		"f :: proc() {\n\tx := g().‸a\n}",
+		"f :: proc() {\n\tx := ‸a\n}",
+	}
+	expect_definitions(t, cases)
+}
+
+// Fields, enum values and the names in front of a =, which take the type of something.
+@(test)
+definition_by_type :: proc(t: ^testing.T) {
+	Types :: `
+Mode :: enum {Slow, Fast}
+Flags :: bit_set[Mode]
+Error :: union {Mode, string}
+Size :: struct {width, height: int}
+Shape :: struct {size: Size, mode: Mode, flags: Flags, inner: ^Shape, all: []Shape, by_name: map[string]Size}
+Box :: struct($T: typeid) {value: T}
+Color :: distinct [4]u8
+Pixel :: struct {
+	color: Color,
+	place: [2]int,
+}
+Child :: struct {using base: Size, own: int}
+get :: proc(count: int, mode: Mode = .Slow) -> (shape: Shape, ok: bool) {return}
+new :: proc($T: typeid) -> ^T {return nil}
+same :: proc{get}
+f :: proc(s: Shape, p: ^Shape, m: Mode) -> Mode {
+	`
+	// The text after Types, and how the line starts that it should go to. "" when the name can't
+	// be found.
+	Case :: struct {
+		text, line: string,
+	}
+	cases := []Case {
+		// Fields, by way of a value.
+		{"s.‸size", "Shape ::"},
+		{"s.size.‸width", "Size ::"},
+		{"p.inner.size.‸width", "Size ::"},
+		{"p^.‸size", "Shape ::"},
+		{"(&s).‸size", "Shape ::"},
+		{"s.all[0].‸size", "Shape ::"},
+		{"s.all[1:][0].size.‸width", "Size ::"},
+		{"s.by_name[\"a(\"].‸width", "Size ::"},
+		{"x := s.size\n\tx.‸width", "Size ::"},
+		{"x := &s.size // x.y\n\tx.‸width", "Size ::"},
+		{"x: Shape = {}\n\tx.‸size", "Shape ::"},
+		{"x := Size{}\n\tx.‸width", "Size ::"},
+		{"x := []Size{{}}\n\tx[0].‸width", "Size ::"},
+		{"x, y := get(1)\n\tx.‸size", "Shape ::"},
+		{"_, x := 1, s\n\tx.‸size", "Shape ::"},
+		{"x := get(1) or_return\n\tx.‸size", "Shape ::"},
+		{"same(1).‸size", "Shape ::"},
+		{"(cast(^Shape)p).‸size", "Shape ::"},
+		{"p.(Shape).‸size", "Shape ::"},
+		{"x := s.size if true else {}\n\tx.‸width", "Size ::"},
+		{"x := s\n\t{\n\t\tx := x.size\n\t\tx.‸width", "Size ::"},
+		{"for x in s.all {\n\t\tx.‸size", "Shape ::"},
+		{"for x, i in s.all {\n\t\ti.‸size", ""},
+		{"for k, v in s.by_name {\n\t\tv.‸width", "Size ::"},
+		{"e: Error\n\tswitch v in e {\n\tcase string:\n\tcase Size:\n\t\tv.‸width", "Size ::"},
+		{"c: Child\n\tc.‸width", "Size ::"},
+		{"c: Child\n\tc.‸own", "Child ::"},
+		// The parts that come with a type. Nobody declared these.
+		{"c: Color\n\tc.‸a", "Color ::"},
+		{"c: Color\n\tc.rgb.‸r", "Color ::"},
+		{"c: Color\n\tc.‸xg", ""},
+		{"c: ^Pixel\n\tc.color.‸a", "Color ::"},
+		{"c: ^Pixel\n\tc.place.‸x", "\tplace: [2]int"},
+		{"s.by_name.‸allocator", "Shape ::"},
+		{"s.all.‸x", ""},
+		// With a type for a parameter.
+		{"new(Shape).‸size", "Shape ::"},
+		{"b: Box(Size)\n\tb.value.‸width", "Size ::"},
+		{"b: Box(Box(Size))\n\tb.value.value.‸width", "Size ::"},
+		// Enum values, by where they go.
+		{"m == .‸Fast", "Mode ::"},
+		{".‸Fast == m", "Mode ::"},
+		{"s.mode = .‸Fast", "Mode ::"},
+		{"x: Mode = .‸Fast", "Mode ::"},
+		{"s.mode = .Slow if true else .‸Fast", "Mode ::"},
+		{"return .‸Fast", "Mode ::"},
+		{"Mode.‸Fast", "Mode ::"},
+		{"get(1, .‸Fast)", "Mode ::"},
+		{"get(1, mode = .‸Fast)", "Mode ::"},
+		{"switch m {\n\tcase .Slow, .‸Fast:", "Mode ::"},
+		{"#partial switch x := m; x {\n\tcase .Slow:\n\tcase .‸Fast:", "Mode ::"},
+		{".‸Fast in s.flags", "Mode ::"},
+		{"s.flags += {.Slow, .‸Fast}", "Mode ::"},
+		{"x := Shape{mode = .‸Fast}", "Mode ::"},
+		{"x := Shape{{1, 2}, .‸Fast}", "Mode ::"},
+		{"x := [Mode]int{.‸Fast = 1}", "Mode ::"},
+		{"e: Error = .‸Fast", "Mode ::"},
+		{"x := .‸Fast", ""},
+		{"m == .‸Nope", ""},
+		// The names of fields and parameters.
+		{"x := Size{‸width = 1}", "Size ::"},
+		{"x := Shape {\n\t\tsize = {\n\t\t\t‸width = 1,", "Size ::"},
+		{"width := 1\n\tx := Size{‸width = width}", "Size ::"},
+		{"get(1, ‸mode = .Fast)", "get ::"},
+		{"for x in s.all {\n\t\t‸m = .Fast", "f ::"},
+		// Not finished, and in circles.
+		{"s.size.‸", ""},
+		{"s.all[.‸width", ""},
+		{"x := x.size\n\tx.‸size", ""},
+		{"a := b\n\tb := a\n\tb.‸size", ""},
+	}
+	index: Index
+	init(&index, "/nowhere", "")
+	defer destroy(&index)
+	for c in cases {
+		text := strings.concatenate({Types, c.text}, context.temp_allocator)
+		caret := strings.index(text, "‸")
+		text, _ = strings.remove_all(text, "‸", context.temp_allocator)
+		set_text(&index, "/nowhere/a.odin", text)
+		found := find_definition(&index, "/nowhere/a.odin", text, caret)
+		line := ""
+		if len(found.places) == 1 {
+			lines := strings.split_lines(text, context.temp_allocator)
+			line = lines[found.places[0].line]
+		}
+		is_right := strings.has_prefix(line, c.line) && (c.line != "" || len(found.places) == 0)
+		testing.expectf(t, is_right, "%q found %q", c.text, line)
 	}
 }
 
@@ -426,6 +552,7 @@ definition_in_a_package :: proc(t: ^testing.T) {
 	expect(t, &index, root, "os.open", "odin/core/os/file.odin:2")
 	expect(t, &index, root, "os.hidden", "")
 	expect(t, &index, root, "my.thing", "root/ext/lib/lib.odin:1")
+	expect(t, &index, root, "my.shape().size.width", "root/ext/lib/lib.odin:4")
 	expect(t, &index, root, "shared", "root/other.odin:3")
 	expect(t, &index, root, "helper", "") // private to its file
 	expect(t, &index, root, "os", "root/new.odin:1") // the import

@@ -1,4 +1,5 @@
-// Finds where things are declared in a folder of Odin code, by name. It knows no types.
+// Finds where things are declared in a folder of Odin code, by name. Types are worked out
+// only for a name that somebody goes to the definition of: see types.odin.
 //
 // Everything is in memory and nothing is saved: reading all the files again takes less time
 // than it would take to be careful with a saved index. See docs/references/code_index.md for
