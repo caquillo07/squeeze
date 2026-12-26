@@ -229,7 +229,7 @@ document_splice :: proc(d: ^Document, low, high: int, text: string) {
 	growth := len(text) - (high - low)
 	old_size := len(d.text)
 	if growth > 0 {
-		resize(&d.text, old_size + growth)
+		grow(&d.text, old_size + growth)
 	}
 	copy(d.text[high + growth:], d.text[high:old_size]) // the two may overlap
 	resize(&d.text, old_size + growth)
@@ -241,7 +241,7 @@ document_splice :: proc(d: ^Document, low, high: int, text: string) {
 	line_growth := new_lines - (last - first)
 	old_count := len(d.lines)
 	if line_growth > 0 {
-		resize(&d.lines, old_count + line_growth)
+		grow(&d.lines, old_count + line_growth)
 	}
 	copy(d.lines[last + 1 + line_growth:], d.lines[last + 1:old_count])
 	resize(&d.lines, old_count + line_growth)
@@ -261,6 +261,16 @@ document_splice :: proc(d: ^Document, low, high: int, text: string) {
 	if d.is_odin {
 		syntax_update(d, first, first + new_lines)
 	}
+}
+
+// On its own, resize makes room for exactly this many. The next key would need new memory again,
+// for the whole file, and the arena keeps the old memory until the document closes.
+@(private = "file")
+grow :: proc(array: ^[dynamic]$T, size: int) {
+	if size > cap(array) {
+		reserve(array, size + size / 2)
+	}
+	resize(array, size)
 }
 
 // ── Finding a place ─────────────────────────
