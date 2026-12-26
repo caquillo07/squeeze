@@ -22,6 +22,18 @@ at `desktop/player_screen.odin`, then `inspector.odin`, `scopes.odin` and `timel
 
 `just test-ui` runs the tests, which need no window.
 
+## Try something with it
+
+Branch off `ui_library`, where the app is nothing but the demo:
+
+```sh
+git checkout -b my_experiment ui_library
+```
+
+Write a screen next to `demo.odin` and call it from `app_update_and_render` in
+`desktop/app.odin`, in place of `demo_screen`. Its state goes in `App_State`. Keys come from
+`app_input`; bind new ones in `desktop/input.odin`.
+
 ## One frame
 
 ```odin
@@ -60,6 +72,8 @@ settings_screen :: proc(c: ^ui.Context, app: ^App) {
   drawn. `interact` asks for that extra frame by itself. If something else changes state in
   the middle of a frame, call `request_frame`.
 - **Strings** are read immediately, so `fmt.tprintf` is fine.
+- **Images:** `draw_image` takes a texture made by the backend. See
+  `Stream_Texture` in `desktop/gpu_renderer.odin` for one that changes every frame.
 - **Limits** are constants (`MaxRects`, `MaxBatches`, `MaxAnimations`, `AtlasSize`) and all
   memory is allocated in `init`. Rects past the limit are dropped and counted in
   `Context.dropped_rects`.
