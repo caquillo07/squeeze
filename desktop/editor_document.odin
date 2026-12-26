@@ -486,7 +486,7 @@ document_key :: proc(d: ^Document, press: ui.Key_Press, page: int) -> bool {
 	shortcut := .Shortcut in press.modifiers
 	line := document_line_at(d, d.caret)
 
-	switch press.key {
+	#partial switch press.key {
 	case .Character:
 		buffer, size := utf8.encode_rune(press.character)
 		document_insert(d, string(buffer[:size]), .Typing)
@@ -578,7 +578,7 @@ document_key :: proc(d: ^Document, press: ui.Key_Press, page: int) -> bool {
 			return false
 		}
 		document_redo(d)
-	case .C, .V, .X, .Escape:
+	case:
 		return false
 	}
 	return true

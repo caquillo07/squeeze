@@ -139,7 +139,6 @@ raw_string_end :: proc(line: string, from: int, inside: ^Inside) -> int {
 }
 
 // Letters outside ASCII are bytes from 128 up.
-@(private = "file")
 is_name_byte :: proc(b: u8) -> bool {
 	return b == '_' || b >= 128 || (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9')
 }

@@ -322,6 +322,7 @@ main :: proc() {
 		free_all(context.temp_allocator)
 	}
 	platform.stats.loop_ended_at = time_now()
+	app_close(&platform.app)
 	run_info_capture_display(&platform.stats.info, platform.gpu_renderer.window, platform.gpu_renderer.device)
 	platform_close_started_at = time_now()
 }
@@ -378,6 +379,14 @@ wait_for_event :: proc(wake_after: Maybe(f64)) {
 	milliseconds := i32(math.ceil(seconds * 1000))
 	// False means the deadline passed, which is a reason to wake like any other.
 	_ = sdl.WaitEventTimeout(nil, milliseconds)
+}
+
+// Makes wait_for_event return, so the app draws again. Can be called from any thread.
+wake_app :: proc() {
+	event := sdl.Event {
+		type = .USER,
+	}
+	_ = sdl.PushEvent(&event) // when the queue is full, the app is awake anyway
 }
 
 // macOS runs its own event loop while the user drags a window edge, so ours is stuck

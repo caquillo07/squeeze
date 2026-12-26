@@ -60,12 +60,14 @@ in `demo.odin`, but nothing calls it.
 | `editor_document.odin` | The text of a file: storage, edits, undo, caret. No drawing |
 | `editor_view.odin` | Draws a document and turns input into edits |
 | `editor_syntax.odin` | Colors for Odin |
+| `editor_symbols.odin` | Go to symbol and go to definition, on top of [`core/index`](code_index.md) |
 | `gpu_renderer.odin`, `ui_renderer.odin` | Device and swapchain; drawing a `ui.Frame` |
 
 The loop is event driven: it sleeps in SDL until there is input or a deadline, and draws
 one frame each time it wakes. `app_update_and_render` returns a frame whose `wake_after`
 says when it wants to run again: `0` for the next display frame, a number of seconds, or `nil` to sleep until
-input. Another thread wakes the loop by pushing an SDL event.
+input. Another thread wakes the loop by pushing an SDL event: the index does that when it has
+looked at the disk.
 
 Playback, gallery, and processing remain future work.
 

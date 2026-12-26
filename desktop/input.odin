@@ -98,8 +98,12 @@ ui_key :: proc(keycode: sdl.Keycode) -> (key: ui.Key, ok: bool) {
 		return .Escape, true
 	case sdl.K_A:
 		return .A, true
+	case sdl.K_B:
+		return .B, true
 	case sdl.K_C:
 		return .C, true
+	case sdl.K_O:
+		return .O, true
 	case sdl.K_V:
 		return .V, true
 	case sdl.K_X:

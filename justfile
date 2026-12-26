@@ -176,6 +176,21 @@ test-ui:
     cmake -E make_directory build
     odin test core/ui -out:build/ui-test
 
+# Test the code index: scanning, files that change, definitions
+test-index:
+    cmake -E make_directory build
+    odin test core/index -out:build/index-test
+
+# Time the code index and its memory on a folder: just bench-index ~/code/flow
+bench-index folder=".":
+    cmake -E make_directory build
+    odin run scripts/index_bench -o:speed -out:build/index-bench -- {{quote(folder)}}
+
+# Hold the code index against Odin's own parser, on Odin's own code
+compare-index:
+    cmake -E make_directory build
+    odin run scripts/index_compare -o:speed -out:build/index-compare -- "$(odin root)core" "$(odin root)vendor"
+
 # ── Dependencies ─────────────────────────────
 
 # Build matching vendored dependencies explicitly (run once per configuration)
