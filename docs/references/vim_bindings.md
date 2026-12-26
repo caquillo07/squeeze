@@ -40,7 +40,7 @@ says from which edit on they belong together.
 Shortcuts with Command stay the editor's own in every mode. Control+D, F, R, U and W are only taken
 while Vim is on.
 
-**Not yet:** visual block, commands after `:`, patterns in a search, marks, `H M L`, `gv`, `R`, `( )`
+**Not yet:** visual block, commands after `:` other than `:w`, patterns in a search, marks, `H M L`, `gv`, `R`, `( )`
 and Space as motions, settings.
 
 ## Where it differs from Vim on purpose
