@@ -86,6 +86,8 @@ For `person.name` the type of `person` says where to look, and for `mode = .Fast
 `mode`. [`types.odin`](../../core/index/types.odin) works that out when somebody goes to the
 definition, and forgets it again right after.
 
+![A click on .Closed, and where it goes](../images/editor_go_to_enum_value.png)
+
 - **A type is a place in the code.** It's never turned into a tree or a table. The type of `person` is
   the file and the byte where `^Person` is written. The name there leads to `Person :: struct {`
   through the index, and the field is found by reading what is between the brackets.
@@ -150,6 +152,7 @@ place for, and places where `ols` points at the wrong line. What this really can
   for `$T: typeid`, `x: $T` and `Box(int)`.
 - **`list.allocator`** of a dynamic array.
 - **Code for several systems in one file:** in a `when ODIN_OS == ...` it can pick the wrong block.
+- **Another file with changes that aren't saved:** its types are read from disk.
 - **A `proc{a, b}`** counts as the first one in it, when it returns something or takes a `name = value`.
 
 A name with several declarations shows them all, best first, like the same procedure for each system
