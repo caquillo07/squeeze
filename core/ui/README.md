@@ -15,6 +15,7 @@ app code ──► components ──► draw_* and interact ──► ui.Frame �
 | `text.odin` | Text styles, glyph baking, `draw_text` |
 | `ui.odin` | `begin`, `end`, `interact`, `animate` |
 | `components.odin` | Button, toggle, slider, splitter, scroll |
+| `panels.odin` | Side panels that open, close and resize, and their buttons |
 | `theme.odin` | Colors |
 
 The SDL GPU backend is `desktop/ui_renderer.odin`. The example is `desktop/demo.odin`, one
