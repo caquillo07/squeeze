@@ -38,8 +38,11 @@ configuration directory for a clean rebuild after replacing the vendored
 release/toolchain. The former `build/deps/ffmpeg/install/` is no longer consumed.
 See [desktop debugger setup](../docs/references/desktop_debugging.md).
 
-The minimal configuration enables local MP4/MOV demuxing, H.264 decoding/parsing,
-and the five libraries (`avformat`, `avcodec`, `avutil`, `swscale`, `swresample`).
+The minimal configuration enables local MP4/MOV demuxing, decoder threads, and the five
+libraries (`avformat`, `avcodec`, `avutil`, `swscale`, `swresample`). Decoders: H.264 and
+HEVC for pictures; AAC, MP3, Opus, AC-3, E-AC-3, ALAC, FLAC and PCM for sound, with the
+parsers they need. That covers most phone, camera and screen recordings, and most films.
+Not included: ProRes, AV1 and VP9 pictures, DTS and TrueHD sound.
 No encoders, network protocols, external libraries, or hardware accelerators.
 Add codecs/formats explicitly in `scripts/build_ffmpeg.sh` when needed.
 
@@ -51,9 +54,9 @@ configure refuses to build with assembly. Only static libraries are built, and e
 final link includes `libvd.a`. No other FFmpeg code calls libc allocators directly.
 
 The VD smoke test references all five library versions through the public API.
-The backend-private smoke test opens an H.264 decoder without feeding media,
-allocates/frees format and frame resources, and verifies tiny pixel and audio
-sample conversions. It is not a video playback implementation or a media test.
+The backend-private smoke test opens each decoder without feeding
+media, allocates/frees format and frame resources, and verifies tiny pixel and audio
+sample conversions. `vd_media_smoke` decodes a real (synthetic) clip through `vd.h`.
 
 The original tarball is not required by the build: commit the extracted source,
 not a second binary copy. See `docs/references/vd_backend.md` for the boundary.

@@ -27,7 +27,13 @@ InputAction :: enum {
 	ToggleInspector,
 	ToggleScopes,
 	ToggleTimeline,
+	VolumeUp,
+	VolumeDown,
+	ToggleMute,
 }
+
+// Holding one of these keys presses it again and again.
+RepeatingActions :: bit_set[InputAction]{.StepBackward, .StepForward, .VolumeUp, .VolumeDown}
 
 
 is_key_down :: proc(i: ^App_Input, a: InputAction) -> bool {
@@ -79,6 +85,9 @@ key_bindings := [InputAction]sdl.Scancode {
 	.ToggleInspector  = ._1,
 	.ToggleScopes     = ._2,
 	.ToggleTimeline   = ._3,
+	.VolumeUp         = .UP,
+	.VolumeDown       = .DOWN,
+	.ToggleMute       = .M,
 }
 
 // Returns false for a key the UI does nothing with.

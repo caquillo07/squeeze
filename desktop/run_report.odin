@@ -37,8 +37,10 @@ Run_Stats :: struct {
 
 // Queried at runtime where possible, so the report shows what actually ran.
 Run_Info :: struct {
-	// Set by the code that creates content; empty means nothing was loaded.
+	// The clip that was open when the loop exited; empty means none.
 	workload:           string,
+	playback:           Pipeline_Counters,
+	clip_memory:        uint, // bytes used by its frames, pictures and queues
 	backend_text:       [512]u8,
 	backend_length:     int,
 	sdl_version:        i32,
@@ -244,6 +246,25 @@ run_info_capture_backend :: proc(info: ^Run_Info) {
 	info.backend_length = min(length, len(info.backend_text) - 1)
 }
 
+// Call when the loop exits, while the clip is still open.
+run_info_capture_clip :: proc(info: ^Run_Info, player: ^Player) {
+	if player.state != .Ready {
+		return
+	}
+	clip := player.clip
+	info.workload = fmt.aprintf(
+		"%s, %d×%d, %d frames at %.3f fps; sound: %s",
+		clip.video_codec,
+		clip.width,
+		clip.height,
+		len(clip.frames),
+		clip.fps,
+		clip.audio_codec,
+	)
+	info.playback = pipeline_status(player.pipeline).counters
+	info.clip_memory = player.loader.arena.total_used
+}
+
 // Call when the loop exits, while the window and renderer still exist.
 run_info_capture_display :: proc(info: ^Run_Info, window: ^sdl.Window, device: ^sdl.GPUDevice) {
 	info.renderer_name = strings.clone_from_cstring(sdl.GetGPUDeviceDriver(device))
@@ -303,6 +324,19 @@ print_run_report :: proc(stats: ^Run_Stats) {
 	}
 	workload := info.workload if info.workload != "" else "none loaded"
 	fmt.printf("  %-14s %s\n", "Workload", workload)
+	if info.workload != "" {
+		playback := info.playback
+		fmt.printf(
+			"  %-14s %d pictures shown, %d dropped, %.0f ms of late sound, %d damaged packets, worst drift %+.1f ms\n",
+			"Playback",
+			playback.shown,
+			playback.dropped,
+			f64(playback.silent_frames) * 1000 / SoundRate,
+			playback.errors,
+			playback.max_drift_ms,
+		)
+		fmt.printf("  %-14s %s for frames, pictures and queues\n", "Clip memory", format_bytes(info.clip_memory))
+	}
 	renderer := info.renderer_name if info.renderer_name != "" else "not measured"
 	fmt.printf("  %-14s SDL GPU, %s, vsync on\n", "Renderer", renderer)
 	if info.display_refresh_hz > 0 {

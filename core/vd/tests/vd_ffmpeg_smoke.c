@@ -18,13 +18,28 @@ int main(void) {
 		const AVInputFormat *mov = av_find_input_format("mov");
 		assert(mov != NULL);
 
-		const AVCodec *codec = avcodec_find_decoder(AV_CODEC_ID_H264);
-		assert(codec != NULL);
-		AVCodecContext *decoder = avcodec_alloc_context3(codec);
-		assert(decoder != NULL);
-		int err = avcodec_open2(decoder, codec, NULL);
-		assert(err == 0);
-		avcodec_free_context(&decoder);
+		// Raw PCM and FLAC need stream parameters to open, so finding them has to do.
+		const enum AVCodecID found_ids[] = {
+			AV_CODEC_ID_ALAC, AV_CODEC_ID_FLAC, AV_CODEC_ID_OPUS,
+			AV_CODEC_ID_PCM_S16LE, AV_CODEC_ID_PCM_S16BE, AV_CODEC_ID_PCM_S24LE, AV_CODEC_ID_PCM_S24BE,
+			AV_CODEC_ID_PCM_S32LE, AV_CODEC_ID_PCM_S32BE, AV_CODEC_ID_PCM_F32LE, AV_CODEC_ID_PCM_F32BE,
+		};
+		for (size_t i = 0; i < sizeof(found_ids) / sizeof(found_ids[0]); i += 1) {
+			assert(avcodec_find_decoder(found_ids[i]) != NULL);
+		}
+		const enum AVCodecID codec_ids[] = {
+			AV_CODEC_ID_H264, AV_CODEC_ID_HEVC,
+			AV_CODEC_ID_AAC, AV_CODEC_ID_MP3, AV_CODEC_ID_AC3, AV_CODEC_ID_EAC3,
+		};
+		for (size_t i = 0; i < sizeof(codec_ids) / sizeof(codec_ids[0]); i += 1) {
+			const AVCodec *codec = avcodec_find_decoder(codec_ids[i]);
+			assert(codec != NULL);
+			AVCodecContext *decoder = avcodec_alloc_context3(codec);
+			assert(decoder != NULL);
+			int err = avcodec_open2(decoder, codec, NULL);
+			assert(err == 0);
+			avcodec_free_context(&decoder);
+		}
 
 		AVFormatContext *format = avformat_alloc_context();
 		assert(format != NULL);

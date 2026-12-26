@@ -22,6 +22,7 @@ GPU_Renderer :: struct {
 	linear_clamp_sampler:   ^sdl.GPUSampler, // video and anything else drawn at another size
 	swapchain_format:       sdl.GPUTextureFormat,
 	ui:                     UI_Renderer,
+	picture_pipeline:       ^sdl.GPUGraphicsPipeline,
 }
 
 Texture :: struct {
@@ -121,16 +122,22 @@ init_renderer :: proc() {
 	defer sdl.ReleaseGPUShader(renderer.device, vert_shader)
 	frag_shader := load_shader(#load("../build/shaders/ui.frag.spv"), .FRAGMENT, 0, 2)
 	defer sdl.ReleaseGPUShader(renderer.device, frag_shader)
+	picture_vert_shader := load_shader(#load("../build/shaders/picture.vert.spv"), .VERTEX, 0, 0)
+	defer sdl.ReleaseGPUShader(renderer.device, picture_vert_shader)
+	picture_frag_shader := load_shader(#load("../build/shaders/picture.frag.spv"), .FRAGMENT, 1, 1)
+	defer sdl.ReleaseGPUShader(renderer.device, picture_frag_shader)
 	shader_ended_at := time_now()
 	lifecycle_record(.GPU_Shader_Setup, renderer_ended_at, shader_ended_at)
 
 	ui_renderer_init(&renderer.ui, renderer.device, renderer.swapchain_format, vert_shader, frag_shader)
+	renderer.picture_pipeline = picture_pipeline_create(renderer.device, picture_vert_shader, picture_frag_shader)
 	pipelines_ended_at := time_now()
 	lifecycle_record(.GPU_Pipeline_Setup, shader_ended_at, pipelines_ended_at)
 }
 
 deinit_renderer :: proc() {
 	ui_renderer_deinit(&platform.gpu_renderer.ui, platform.gpu_renderer.device)
+	sdl.ReleaseGPUGraphicsPipeline(platform.gpu_renderer.device, platform.gpu_renderer.picture_pipeline)
 	sdl.ReleaseGPUSampler(platform.gpu_renderer.device, platform.gpu_renderer.linear_clamp_sampler)
 	sdl.ReleaseGPUSampler(platform.gpu_renderer.device, platform.gpu_renderer.nearest_clamp_sampler)
 	sdl.ReleaseGPUSampler(platform.gpu_renderer.device, platform.gpu_renderer.nearest_repeat_sampler)
@@ -178,15 +185,27 @@ renderer_present_frame :: proc(player: ^Player, frame: ui.Frame) -> bool {
 		stage_scope(.Upload)
 		copy_pass := sdl.BeginGPUCopyPass(cmd)
 		if player.picture_changed {
-			stream_texture_upload(copy_pass, player.picture, player.pixels)
-			stream_texture_upload(copy_pass, player.waveform, player.scopes.waveform)
-			player.picture_changed = false
+			stream_texture_upload(copy_pass, player.picture_texture, player.picture.pixels)
+			stream_texture_upload(copy_pass, player.waveform_texture, player.picture.scopes.waveform)
 		}
 		ui_renderer_upload(&r.ui, r.device, copy_pass, frame)
 		sdl.EndGPUCopyPass(copy_pass)
 	}
 	{
 		stage_scope(.Render_Commands)
+		if player.picture_changed || player.overlays_changed {
+			picture_draw(
+				cmd,
+				r.picture_pipeline,
+				r.nearest_clamp_sampler,
+				player.picture_texture.texture,
+				player.picture_overlaid,
+				player.overlays,
+				player.frame,
+			)
+			player.picture_changed = false
+			player.overlays_changed = false
+		}
 		target := sdl.GPUColorTargetInfo {
 			texture  = swapchain,
 			load_op  = .CLEAR,
@@ -219,6 +238,9 @@ renderer_window_size :: proc() -> (size: Vec2, scale: f32) {
 	}
 	return {f32(width), f32(height)}, sdl.GetWindowPixelDensity(platform.gpu_renderer.window)
 }
+
+// The largest texture every Metal and Vulkan GPU we run on can hold.
+MaxPictureSize :: 16384
 
 // A texture the CPU rewrites often, like a video frame. RGBA, one u32 per pixel.
 Stream_Texture :: struct {
@@ -272,6 +294,10 @@ stream_texture_upload :: proc(copy_pass: ^sdl.GPUCopyPass, t: Stream_Texture, pi
 		sdl.GPUTextureRegion{texture = t.texture, w = t.width, h = t.height, d = 1},
 		true,
 	)
+}
+
+texture_destroy :: proc(texture: ^sdl.GPUTexture) {
+	sdl.ReleaseGPUTexture(platform.gpu_renderer.device, texture)
 }
 
 stream_texture_destroy :: proc(t: Stream_Texture) {

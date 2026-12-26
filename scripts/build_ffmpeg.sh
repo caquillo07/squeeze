@@ -37,7 +37,15 @@ flags=(
     --disable-everything
     --enable-avformat --enable-avcodec --enable-avutil
     --enable-swscale --enable-swresample
-    --enable-demuxer=mov --enable-decoder=h264 --enable-parser=h264
+    --enable-demuxer=mov
+    --enable-decoder=h264,hevc --enable-parser=h264,hevc
+    # Sound found in MP4 and MOV: streaming and phones, films, music, cameras and editors.
+    --enable-decoder=aac,mp3float,opus --enable-decoder=ac3,eac3 --enable-decoder=alac,flac
+    --enable-decoder=pcm_s16le,pcm_s16be,pcm_s24le,pcm_s24be
+    --enable-decoder=pcm_s32le,pcm_s32be,pcm_f32le,pcm_f32be
+    --enable-parser=mpegaudio,ac3
+    # Decodes on every core. --disable-autodetect would otherwise leave threads out.
+    --enable-pthreads
     --enable-protocol=file
     # Route libavutil's allocator through VD's counting/Tracy hooks (core/vd/vd_ffmpeg_memory.c).
     # configure detects posix_memalign by linking against vd_posix_memalign, which only

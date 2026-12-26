@@ -9,7 +9,7 @@ import "core:fmt"
 inspector_draw :: proc(c: ^ui.Context, p: ^Player, panel: ui.Rect) {
 	view := ui.rect_inset(panel, {0, 6})
 	area := ui.begin_scroll(c, view, PanelPadding, &p.inspector.scroll)
-	clip := &p.clip
+	clip := p.clip
 
 	section_title(c, &area, "Frame")
 	inspect_frame(c, p, &area, p.frame, 0)
@@ -34,10 +34,20 @@ inspector_draw :: proc(c: ^ui.Context, p: ^Player, panel: ui.Rect) {
 	section_title(c, &area, "Stream")
 	inspector_row(c, p, &area, "Video", clip.video_codec)
 	inspector_row(c, p, &area, "Audio", clip.audio_codec)
+	if clip.sound_tracks > 1 {
+		inspector_row(c, p, &area, "Audio track", fmt.tprintf("%d of %d", clip.sound_track, clip.sound_tracks))
+	}
 	inspector_row(c, p, &area, "Size", fmt.tprintf("%d × %d", clip.width, clip.height), 1)
 	inspector_row(c, p, &area, "Format", clip.pixel_format)
 	inspector_row(c, p, &area, "Color", clip.color)
-	inspector_row(c, p, &area, "Rate", fmt.tprintf("%.3f fps", clip.fps))
+	inspector_row(c, p, &area, "Rate", fmt.tprintf("%.3f fps average", clip.fps))
+	inspector_row(c, p, &area, "Bitrate", fmt.tprintf("%.2f Mb/s", f64(clip.bytes) * 8 / clip_duration(clip) / 1e6))
+	if clip.rotation != 0 {
+		inspector_row(c, p, &area, "Rotated", fmt.tprintf("%d degrees", clip.rotation))
+	}
+	if clip.hidden_frames > 0 {
+		inspector_row(c, p, &area, "Hidden frames", fmt.tprintf("%d", clip.hidden_frames))
+	}
 
 	section_title(c, &area, "Overlays")
 	overlay_row(c, p, &area, "Frame info", &p.overlays.hud)
@@ -49,10 +59,10 @@ inspector_draw :: proc(c: ^ui.Context, p: ^Player, panel: ui.Rect) {
 // Instance keeps the rows of two frames shown at once apart.
 inspect_frame :: proc(c: ^ui.Context, p: ^Player, area: ^ui.Rect, frame, instance: int) {
 	info := p.clip.frames[frame]
-	pts := ticks_to_seconds(&p.clip, info.pts)
-	dts := ticks_to_seconds(&p.clip, info.dts)
+	pts := ticks_to_seconds(p.clip, info.pts)
+	dts := ticks_to_seconds(p.clip, info.dts)
 
-	row := inspector_row(c, p, area, "Type", kind_description(info.kind), instance)
+	row := inspector_row(c, p, area, "Type", kind_description(info), instance)
 	ui.draw_rect(c, {{row.min.x + 34, row.min.y + 7}, {row.min.x + 41, row.min.y + 14}}, kind_colors[info.kind], 2)
 	inspector_row(c, p, area, "Number", fmt.tprintf("%d", frame), 10 + instance)
 	inspector_row(c, p, area, "PTS", fmt.tprintf("%.3f s", pts), instance)
@@ -61,10 +71,12 @@ inspect_frame :: proc(c: ^ui.Context, p: ^Player, area: ^ui.Rect, frame, instanc
 	inspector_row(c, p, area, "Packet", fmt.tprintf("%d bytes", info.size), instance)
 }
 
-kind_description :: proc(kind: Frame_Kind) -> string {
-	switch kind {
+kind_description :: proc(info: Frame_Info) -> string {
+	switch info.kind {
+	case .Unknown:
+		return "unknown"
 	case .I:
-		return "I, keyframe"
+		return "I, keyframe" if info.keyframe else "I, not a keyframe"
 	case .P:
 		return "P, predicted"
 	case .B:
@@ -107,6 +119,6 @@ overlay_row :: proc(c: ^ui.Context, p: ^Player, area: ^ui.Rect, label: string, o
 	ui.draw_text(c, row, .Body, c.theme.text_dim, label)
 	switch_rect := ui.rect_centered(ui.cut_right(&row, 32), {32, 18})
 	if ui.toggle(c, ui.id(label), switch_rect, on) {
-		p.picture_stale = true
+		p.overlays_changed = true
 	}
 }

@@ -1,7 +1,7 @@
 # VD — Backend Boundary and Vendored Build
 
-**Status:** FFmpeg/stub selection, vendored static build, archive composition, and
-smoke tests implemented on macOS arm64. Decoder API/playback remain unimplemented.
+**Status:** FFmpeg/stub selection, vendored static build, archive composition, reading and
+decoding files, and tests. Builds on macOS arm64.
 See [vendored source/build notes](../../ext/ffmpeg.README.md).
 
 ## Contract
@@ -10,16 +10,23 @@ Apps depend on `core/vd/vd.h` and link one artifact: `libvd.a`.
 FFmpeg and platform codec APIs are private implementation details. Keep complexity
 at the lowest scope that needs it; application code does not know which decoder is active.
 
-The public C API will expose:
-- An opaque decoder handle; explicit open/close and ownership.
-- Decode-next-frame with distinct frame-ready, end-of-stream, and error statuses.
-- Dimensions, pixel layout, row pitch, and timestamps with explicit units.
-- Useful errors for unavailable backends and unsupported media.
+The public C API exposes (`vd.h` has the details):
+- `vd_source`: where the bytes come from. The app supplies random-access reads, so a file on
+  another machine can come later without touching a backend.
+- `vd_media`: an open file. Stream info, packets in file order with their timestamps and
+  frame types, seeking to a keyframe.
+- `vd_decoder`: one stream. Send a packet, receive pictures or sound, with distinct ready,
+  needs-a-packet, end-of-stream and error statuses.
+- Pictures as upright RGBA without row padding; sound as 48 kHz stereo floats. Both go into
+  caller-owned storage with a stated capacity.
+- Errors in words the app can show, for damaged files, unsupported media and missing backends.
+
+Handles are single-threaded and independent of each other, which is what lets one thread
+read while two others decode.
 
 No FFmpeg structs, enums, headers, or platform types cross this boundary. Our own
-buffers use arenas or caller-owned storage; backend-owned resources are released
-through the backend's matching APIs. Document pixel-buffer lifetime and capacity.
-Exact signatures are deferred until the first-frame implementation.
+buffers use arenas or caller-owned storage; backend-owned resources, the handles
+included, are released through the backend's matching APIs.
 
 `vd_backend_describe(buffer, capacity)` reports the linked backend and its library
 versions, queried at runtime, into caller-owned storage (snprintf semantics). The
@@ -39,7 +46,8 @@ Layout:
 core/vd/
     vd.h              backend-neutral public API
     vd.c              backend selection; only compilation entry point
-    vd_ffmpeg.c       private FFmpeg implementation
+    vd_ffmpeg.c       private FFmpeg implementation: versions
+    vd_ffmpeg_media.c private FFmpeg implementation: files and decoding
     vd_ffmpeg_memory.c  FFmpeg allocator hooks (--malloc-prefix=vd_), heap counters
     vd_stub.c         backend-unavailable implementation
     tests/            public and backend-private smoke tests
@@ -51,6 +59,7 @@ core/vd/
 #elif defined(VD_BACKEND_FFMPEG)
 #include "vd_ffmpeg_memory.c"
 #include "vd_ffmpeg.c"
+#include "vd_ffmpeg_media.c"
 #elif defined(VD_BACKEND_STUB)
 #include "vd_stub.c"
 #else
@@ -172,4 +181,5 @@ For Odin → VD → FFmpeg debugging, see [desktop debugger setup](desktop_debug
 3. Verify desktop links only VD for decoding and the existing test frame still runs.
 4. Open a CLI filename, decode one frame, convert to RGBA, and render it.
 
-No audio playback, threading, runtime dispatch, or pacing work in this milestone.
+Done, and passed: the desktop app plays files with sound. See [architecture](architecture.md).
+

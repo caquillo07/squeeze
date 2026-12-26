@@ -1,7 +1,7 @@
 # Sprint: Odin Video Player
 
 **Started:** [Date]
-**Status:** Not Started
+**Status:** Phases 1 to 6 work; Phase 7 not started
 
 ## Goal
 A working video player in the desktop Odin app that matches the C++ video_editor's functionality: video + audio decoding, threaded pipeline, A/V sync, and HUD overlay. Then add the JS scripting overlay system.
@@ -31,46 +31,46 @@ The C++ video_editor (at /Users/hector/code/video_editor) is a video player buil
 ## Phases
 
 ### Phase 1 — C Shim: Full FFmpeg Interface
-- [ ] Open API takes a backend-neutral byte source from the start (see `03_sources_and_sinks.md`)
-- [ ] Expand vd.c/vd.h to expose: format open/close, stream info, codec open/close
-- [ ] Expose packet read (av_read_frame), packet alloc/free/unref
-- [ ] Expose decode send/receive (avcodec_send_packet, avcodec_receive_frame)
-- [ ] Expose swscale context create/convert/free
-- [ ] Expose swresample context create/convert/free
-- [ ] Expose av_q2d, time_base access, PTS helpers
-- [ ] Verify shim compiles and links into desktop app
+- [x] Open API takes a backend-neutral byte source from the start (see `03_sources_and_sinks.md`)
+- [x] Expand vd.c/vd.h to expose: format open/close, stream info, codec open/close
+- [x] Expose packet read (av_read_frame), packet alloc/free/unref
+- [x] Expose decode send/receive (avcodec_send_packet, avcodec_receive_frame)
+- [x] Expose swscale context create/convert/free
+- [x] Expose swresample context create/convert/free
+- [x] Expose av_q2d, time_base access, PTS helpers
+- [x] Verify shim compiles and links into desktop app
 
 ### Phase 2 — Basic Video Playback
-- [ ] Open video file from command line arg
-- [ ] Demux + decode video frames through C shim
-- [ ] swscale to RGBA, upload to SDL texture
-- [ ] Frame timing based on stream FPS
-- [ ] Playback controls: pause/resume, quit
+- [x] Open video file from command line arg
+- [x] Demux + decode video frames through C shim
+- [x] swscale to RGBA, upload to SDL texture
+- [x] Frame timing based on each frame's PTS (phones record at an uneven rate)
+- [x] Playback controls: pause/resume, quit
 
 ### Phase 3 — Audio Playback
-- [ ] Find audio stream, open audio codec via C shim
-- [ ] SDL3 audio stream with callback
-- [ ] swresample to float32 stereo 48kHz
-- [ ] Packet queue (ring buffer, power-of-2, mutex/condvar)
-- [ ] Audio decode in callback, push to SDL
+- [x] Find audio stream, open audio codec via C shim
+- [x] SDL3 audio stream with callback
+- [x] swresample to float32 stereo 48kHz
+- [x] Packet queue (ring buffer, power-of-2, mutex/condvar)
+- [x] Audio decode on its own thread; the callback only copies
 
 ### Phase 4 — Threaded Pipeline
-- [ ] Demux thread: reads packets, routes to audio/video queues
-- [ ] Video decode thread: pulls from video queue, pushes to picture queue
-- [ ] Picture queue (ring buffer of decoded frames)
-- [ ] Clean shutdown: quit flags, signal conditions, wait threads, destroy order
+- [x] Demux thread: reads packets, routes to audio/video queues
+- [x] Video decode thread: pulls from video queue, pushes to picture queue
+- [x] Picture queue (ring buffer of decoded frames)
+- [x] Clean shutdown: quit flags, signal conditions, wait threads, destroy order
 
 ### Phase 5 — A/V Sync
-- [ ] Audio clock: track PTS from decoded audio frames
-- [ ] Video pacing: compare video PTS to audio clock
-- [ ] Frame dropping when video falls behind
-- [ ] Threshold-based correction (sync tolerance)
+- [x] Audio clock: track PTS from decoded audio frames
+- [x] Video pacing: compare video PTS to audio clock
+- [x] Frame dropping when video falls behind
+- [x] Threshold-based correction (sync tolerance)
 
 ### Phase 6 — HUD Overlay
-- [ ] FPS counter, frame time
-- [ ] Current frame PTS/DTS, keyframe indicator
-- [ ] Queue fill levels (packet queues, picture queue)
-- [ ] Toggle with key binding
+- [x] FPS counter, frame time
+- [x] Current frame PTS/DTS, keyframe indicator
+- [x] Queue fill levels (packet queues, picture queue)
+- [x] Toggle with key binding
 
 ### Phase 7 — JS Scripting Overlay
 - [ ] Integrate QuickJS (vendored in ext/ or via C shim)
@@ -97,7 +97,14 @@ The C++ video_editor (at /Users/hector/code/video_editor) is a video player buil
 ---
 
 ## Learnings
-- (captured as we go)
+- One condition for all threads, broadcast on every change, is enough: a few hundred wakeups
+  a second, and no way to signal the wrong one.
+- Stepping through a paused clip only takes pictures. The sound has to be dropped along with
+  them, or its queue fills up and the demuxer stops for good.
+- `swscale` leaves the end of a row blank when the width is not a multiple of its block size
+  and the rows have no padding.
+- FFmpeg keeps packets it read while probing, and hands them out even for streams that were
+  discarded since.
 
 ---
 

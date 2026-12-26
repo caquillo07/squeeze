@@ -16,10 +16,11 @@ squeeze/
 │   └── vd/
 │       ├── vd.h            backend-neutral public C API
 │       ├── vd.c            unity compilation entry point
-│       ├── vd_ffmpeg.c     private FFmpeg backend
+│       ├── vd_ffmpeg.c     private FFmpeg backend: versions
+│       ├── vd_ffmpeg_media.c   private FFmpeg backend: reading and decoding files
 │       ├── vd_ffmpeg_memory.c  FFmpeg allocator hooks + heap counters
 │       ├── vd_stub.c       backend-unavailable implementation
-│       └── tests/          VD-owned smoke tests
+│       └── tests/          VD-owned smoke tests and their synthetic media
 ├── desktop/                Odin + SDL3 application
 ├── ext/                    vendored dependency source
 ├── scripts/                explicit dependency-build helpers
@@ -41,31 +42,58 @@ archive. Backend-specific system requirements stay in the build integration.
 Portable policy remains separate from private platform/library calls.
 
 See [VD backend specification](vd_backend.md) for the API boundary, ownership,
-vendoring, license policy, and build details. The current API is proof of life;
-opening media and decoding frames are not implemented yet.
+vendoring, license policy, and build details.
 
 ## Desktop
 
 The desktop app is Odin + SDL3. SDL owns windowing, input, and presentation.
-The app draws a player and debugger screen with [`core/ui`](../../core/ui/README.md) and SDL
-GPU. **Everything on that screen is fake**: the clip, its pictures and the pipeline numbers
-come from `desktop/fake_video.odin`, in the shapes a decoder will fill (`desktop/clip.odin`).
-Only the waveform, histogram and picture overlays are computed, from the fake picture.
+The app plays a video file and draws a debugger screen around it with
+[`core/ui`](../../core/ui/README.md) and SDL GPU. Every number on that screen is read from
+the file or measured while it plays.
 
 | File | Role |
 |---|---|
 | `main.odin` | Loop, events, `update_and_present` |
 | `app.odin` | Turns input into one `ui.Frame` |
-| `player.odin` | Player state, keys, playback clock |
+| `player.odin` | Player state, keys, what to show next |
+| `clip.odin`, `clip_loader.odin` | What we know about a file; reading it from the file |
+| `pipeline.odin` | Threads, queues, clock and sound of the clip that plays |
+| `picture.odin` | Waveform and histogram of a picture |
 | `player_screen.odin`, `inspector.odin`, `scopes.odin`, `timeline.odin` | The screen |
-| `gpu_renderer.odin`, `ui_renderer.odin` | Device and swapchain; drawing a `ui.Frame` |
+| `gpu_renderer.odin`, `ui_renderer.odin`, `picture_renderer.odin` | Device and swapchain; drawing a `ui.Frame`; overlays on the picture |
 
 The loop is event driven: it sleeps in SDL until there is input or a deadline, and draws
 one frame each time it wakes. `app_update_and_render` returns a frame whose `wake_after`
 says when it wants to run again: `0` for the next display frame, a number of seconds, or `nil` to sleep until
 input. Another thread wakes the loop by pushing an SDL event.
 
-Playback, gallery, and processing remain future work.
+### Playback
+
+A loader thread reads every packet of the file once, so the timeline knows all frames
+before the first one plays. Then three threads and the system's audio callback play it:
+
+```text
+            ┌─ video packets ─► video thread ─ pictures ─► main thread, on screen
+demux thread┤
+            └─ audio packets ─► audio thread ── sound ───► audio callback, speakers
+```
+
+- Queues are bounded. A thread that gets ahead waits, so a paused player uses no CPU.
+- The clock follows the sound that is being heard; without sound it is the system clock.
+  Pictures that are late are dropped, sound never waits for them.
+- A seek reads from the keyframe before the frame and decodes up to it, so every frame can
+  be reached exactly. Stepping back costs that much each time.
+- The volume is applied to the sound as it goes to the device, so a change is heard with the
+  next buffer. It moves over 20 ms, since a jump would click.
+- A paused player lets go of the audio device after two seconds.
+- A hidden window stops drawing, but sound and decoding go on.
+
+Limits today: MP4 and MOV with H.264 or HEVC video, decoded in software. Sound can be AAC,
+MP3, Opus, AC-3, E-AC-3, ALAC, FLAC or PCM; it always comes out as stereo, and of several
+tracks the first default one plays. When there is sound but none plays, the toolbar says why. HDR
+is not tone mapped. Headphone delay is not measured, so the picture can be ahead of it.
+
+Gallery and processing remain future work.
 
 Odin uses context allocators; our C code uses arenas/caller-owned storage. Resource
 allocations performed by backend libraries must use their matching cleanup APIs.
@@ -90,7 +118,8 @@ just build-shim                       # Debug VD archive, published for Odin
 just smoke-vd                         # Debug C tests
 just vd_config=release smoke-vd       # Release C tests
 just check-desktop                    # Odin check with shared collections
-just run-desktop                      # Debug: Tracy on (see profiling.md)
+just test-player                      # loading, seeking and playback, without a window
+just run-desktop ~/Movies/clip.mp4    # Debug: Tracy on (see profiling.md)
 just build-desktop                    # C archive + shaders + Odin app
 just run-desktop
 just clean                            # project outputs; dependencies preserved

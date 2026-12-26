@@ -1,6 +1,7 @@
 package main
 
 import "../core/ui"
+import "base:intrinsics"
 import "core:fmt"
 import "core:math"
 
@@ -20,12 +21,13 @@ SectionHeight :: 26
 // I frames are rare and matter most, so they are the loudest. B frames are most of the
 // timeline, so they stay quiet.
 kind_colors := [Frame_Kind]ui.Color {
-	.I = {255, 176, 46, 255},
-	.P = {74, 148, 255, 255},
-	.B = {122, 130, 150, 255},
+	.Unknown = {255, 69, 58, 255},
+	.I       = {255, 176, 46, 255},
+	.P       = {74, 148, 255, 255},
+	.B       = {122, 130, 150, 255},
 }
 
-FakeDataColor :: ui.Color{255, 196, 70, 255}
+ProblemColor :: ui.Color{255, 196, 70, 255}
 VideoWellColor :: ui.Color{9, 9, 10, 255}
 GraphColor :: ui.Color{15, 15, 17, 255}
 
@@ -35,6 +37,10 @@ player_screen :: proc(c: ^ui.Context, p: ^Player) {
 
 	toolbar_draw(c, p, ui.cut_top(&screen, ToolbarHeight))
 	ui.draw_rect(c, ui.cut_top(&screen, 1), c.theme.separator)
+	if p.state != .Ready {
+		message_draw(c, p, screen)
+		return
+	}
 
 	// Splitters go first: their grab area reaches over the panels on both sides.
 	if timeline, visible := ui.cut_panel(c, &screen, "timeline", &p.timeline, .Bottom, 150, 420); visible {
@@ -62,31 +68,66 @@ toolbar_draw :: proc(c: ^ui.Context, p: ^Player, area: ui.Rect) {
 	ui.panel_button(c, ui.id("show_timeline"), ui.cut_right(&bar, 28), .Bottom, &p.timeline.open)
 	ui.panel_button(c, ui.id("show_inspector"), ui.cut_right(&bar, 28), .Left, &p.inspector.open)
 	ui.cut_right(&bar, 12)
-	// The one real measurement on this screen. It stands still when the app sleeps.
+	// Stands still when the app sleeps.
 	drawn := fmt.tprintf("%d frames drawn", c.frame_index)
 	ui.draw_text(c, ui.cut_right(&bar, 130), .Caption, c.theme.text_faint, drawn, .Right)
 
-	name_width := ui.text_width(c, .Title, p.clip.name)
-	ui.draw_text(c, ui.cut_left(&bar, name_width + 10), .Title, c.theme.text, p.clip.name)
+	if p.state == .Ready {
+		name_width := ui.text_width(c, .Title, p.clip.name)
+		ui.draw_text(c, ui.cut_left(&bar, name_width + 10), .Title, c.theme.text, p.clip.name)
+		problem := p.clip.sound_problem
+		if p.pipeline.audio_failed {
+			problem = "The audio device didn't open"
+		}
+		if problem != "" {
+			sound_problem_draw(c, bar, problem)
+		}
+	}
+}
 
-	badge_text := "FAKE DATA"
-	badge := ui.cut_left(&bar, ui.text_width(c, .Caption, badge_text) + 12)
+// Silence is easy to mistake for a quiet scene, or for a broken player.
+sound_problem_draw :: proc(c: ^ui.Context, area: ui.Rect, problem: string) {
+	bar := area
+	badge := ui.cut_left(&bar, ui.text_width(c, .Caption, problem) + 12)
 	badge = ui.rect_centered(badge, {ui.rect_size(badge).x, 16})
-	ui.draw_rect(c, badge, ui.with_alpha(FakeDataColor, 0.16), 4)
-	ui.draw_text(c, badge, .Caption, FakeDataColor, badge_text, .Center)
+	ui.draw_rect(c, badge, ui.with_alpha(ProblemColor, 0.16), 4)
+	ui.draw_text(c, badge, .Caption, ProblemColor, problem, .Center)
+}
+
+// The screen without a clip.
+message_draw :: proc(c: ^ui.Context, p: ^Player, area: ui.Rect) {
+	ui.draw_rect(c, area, VideoWellColor)
+	title, detail: string
+	switch p.state {
+	case .Empty:
+		title = "Drop a video here"
+		detail = "MP4 or MOV, with H.264 or HEVC video"
+	case .Loading:
+		title = "Reading the packets"
+		detail = fmt.tprintf("%d%%", intrinsics.atomic_load(&p.loader.progress))
+	case .Failed:
+		title = "Can't play this file"
+		detail = p.error
+	case .Ready:
+	}
+	lines := ui.rect_centered(area, {ui.rect_size(area).x, 44})
+	ui.draw_text(c, ui.cut_top(&lines, 22), .Title, c.theme.text, title, .Center)
+	ui.draw_text(c, lines, .Body, c.theme.text_dim, detail, .Center)
 }
 
 // ── Video ───────────────────────────────────
 
 video_draw :: proc(c: ^ui.Context, p: ^Player, area: ui.Rect) {
 	ui.draw_rect(c, area, VideoWellColor)
-	aspect := f32(p.clip.width) / f32(p.clip.height)
-	picture := ui.rect_fit(ui.rect_inset(area, {14, 14}), aspect)
+	picture := ui.rect_fit(ui.rect_inset(area, {14, 14}), p.clip.aspect)
 	if ui.rect_size(picture).x < 1 || ui.rect_size(picture).y < 1 {
 		return
 	}
 	ui.draw_shadow(c, ui.rect_inset(picture, {0, -3}), {0, 0, 0, 160}, 3, 10)
-	ui.draw_image(c, picture, ui.Texture(p.picture.texture), 3)
+	if p.picture == nil {
+		return // the first one is still being decoded
+	}
+	ui.draw_image(c, picture, ui.Texture(p.picture_overlaid), 3)
 
 	if ui.interact(c, ui.id("video"), picture).clicked {
 		player_toggle_playing(p)
@@ -110,7 +151,7 @@ hud_draw :: proc(c: ^ui.Context, p: ^Player, picture: ui.Rect) {
 	ui.cut_left(&inside, 10)
 
 	frame_text := fmt.tprintf("Frame %d", p.frame)
-	time_text := fmt.tprintf("PTS %.3f · %s", ticks_to_seconds(&p.clip, info.pts), format_size(info.size))
+	time_text := fmt.tprintf("PTS %.3f · %s", ticks_to_seconds(p.clip, info.pts), format_size(info.size))
 	ui.draw_text(c, ui.cut_top(&inside, 19), .Strong, ui.White, frame_text)
 	ui.draw_text(c, inside, .Caption, ui.with_alpha(ui.White, 0.75), time_text)
 }
@@ -125,6 +166,8 @@ kind_badge :: proc(c: ^ui.Context, r: ui.Rect, kind: Frame_Kind) {
 
 kind_name :: proc(kind: Frame_Kind) -> string {
 	switch kind {
+	case .Unknown:
+		return "?"
 	case .I:
 		return "I"
 	case .P:
@@ -132,7 +175,7 @@ kind_name :: proc(kind: Frame_Kind) -> string {
 	case .B:
 		return "B"
 	}
-	return "?"
+	return ""
 }
 
 // ── Transport ───────────────────────────────
@@ -152,11 +195,23 @@ transport_draw :: proc(c: ^ui.Context, p: ^Player, area: ui.Rect) {
 	}
 	ui.cut_left(&bar, 10)
 
-	duration := clip_duration(&p.clip)
-	ui.draw_text(c, ui.cut_left(&bar, 82), .Body, c.theme.text, format_timecode(&p.clip, p.frame))
-	end_text := format_timecode(&p.clip, len(p.clip.frames) - 1)
-	ui.draw_text(c, ui.cut_right(&bar, 82), .Body, c.theme.text_dim, end_text, .Right)
-	ui.slider(c, ui.id("seek"), ui.rect_centered(bar, {ui.rect_size(bar).x, 22}), &p.position, 0, duration)
+	// Between two open panels there may only be room for the seek bar and the mute button.
+	roomy := ui.rect_size(area).x > 520
+	volume_draw(c, p, ui.cut_right(&bar, 112 if roomy else 32))
+	ui.cut_right(&bar, 10)
+
+	duration := clip_duration(p.clip)
+	ui.draw_text(c, ui.cut_left(&bar, 88), .Body, c.theme.text, format_time(clip_frame_time(p.clip, p.frame)))
+	if roomy {
+		ui.draw_text(c, ui.cut_right(&bar, 88), .Body, c.theme.text_dim, format_time(duration), .Right)
+	}
+
+	id := ui.id("seek")
+	position := p.position
+	ui.slider(c, id, ui.rect_centered(bar, {ui.rect_size(bar).x, 22}), &position, 0, duration)
+	if c.active == id {
+		player_scrub(p, position)
+	}
 }
 
 Transport_Icon :: enum {
@@ -164,6 +219,56 @@ Transport_Icon :: enum {
 	Pause,
 	Step_Back,
 	Step_Forward,
+	Speaker_Loud,
+	Speaker_Quiet,
+	Speaker_Off,
+}
+
+volume_draw :: proc(c: ^ui.Context, p: ^Player, area: ui.Rect) {
+	bar := area
+	button := ui.cut_left(&bar, 32)
+	if !p.clip.has_sound {
+		speaker_draw(c, button, c.theme.text_faint, 0)
+		if ui.rect_size(bar).x > 0 {
+			ui.draw_text(c, bar, .Caption, c.theme.text_faint, "No sound")
+		}
+		return
+	}
+
+	volume := 0 if p.muted else p.volume
+	icon := Transport_Icon.Speaker_Loud
+	if volume == 0 {
+		icon = .Speaker_Off
+	} else if volume < 0.5 {
+		icon = .Speaker_Quiet
+	}
+	if transport_button(c, "mute", button, icon) {
+		player_toggle_mute(p)
+	}
+	if ui.rect_size(bar).x == 0 {
+		return
+	}
+	if ui.slider(c, ui.id("volume"), ui.rect_centered(bar, {ui.rect_size(bar).x, 22}), &volume, 0, 1) {
+		player_set_volume(p, volume)
+	}
+}
+
+// waves is how many come out of it, up to 2. Without any it is crossed out.
+speaker_draw :: proc(c: ^ui.Context, r: ui.Rect, color: ui.Color, waves: int) {
+	center := ui.rect_center(r) + {-3, 0}
+	ui.draw_rect(c, {center + {-5, -2.5}, center + {-1, 2.5}}, color, 1)
+	ui.draw_text(c, offset_rect(r, {-3, 0}), .Body, color, "◀", .Center)
+
+	// Each wave is the right side of a ring.
+	for i in 0 ..< waves {
+		radius := 7 + 3.5 * f32(i)
+		ui.push_clip(c, {center + {radius * 0.7, -radius}, center + radius})
+		ui.draw_border(c, {center - radius, center + radius}, color, radius, 1.5)
+		ui.pop_clip(c)
+	}
+	if waves == 0 {
+		ui.draw_line(c, center + {-5, -7}, center + {9, 7}, color, 1.5)
+	}
 }
 
 transport_button :: proc(c: ^ui.Context, name: string, r: ui.Rect, icon: Transport_Icon) -> bool {
@@ -189,6 +294,12 @@ transport_button :: proc(c: ^ui.Context, name: string, r: ui.Rect, icon: Transpo
 	case .Step_Forward:
 		ui.draw_text(c, offset_rect(button_rect, {-2, 0}), .Body, color, "▶", .Center)
 		ui.draw_rect(c, offset_rect(bar, {6, 0}), color, 1)
+	case .Speaker_Loud:
+		speaker_draw(c, button_rect, color, 2)
+	case .Speaker_Quiet:
+		speaker_draw(c, button_rect, color, 1)
+	case .Speaker_Off:
+		speaker_draw(c, button_rect, color, 0)
 	}
 	return s.clicked
 }
@@ -207,15 +318,15 @@ format_size :: proc(bytes: u32) -> string {
 	return fmt.tprintf("%.1f KB", f64(bytes) / 1000)
 }
 
-// Hours, minutes, seconds, frame within the second.
-format_timecode :: proc(clip: ^Clip, frame: int) -> string {
-	frames_per_second := int(math.round(clip.fps))
-	seconds := frame / frames_per_second
+// Hours, minutes, seconds, milliseconds. Not frames within the second: phones record at an
+// uneven rate, where those mean nothing.
+format_time :: proc(seconds: f64) -> string {
+	milliseconds := int(math.round(seconds * 1000))
 	return fmt.tprintf(
-		"%02d:%02d:%02d:%02d",
-		seconds / 3600,
-		seconds / 60 % 60,
-		seconds % 60,
-		frame % frames_per_second,
+		"%02d:%02d:%02d.%03d",
+		milliseconds / 3_600_000,
+		milliseconds / 60_000 % 60,
+		milliseconds / 1000 % 60,
+		milliseconds % 1000,
 	)
 }
