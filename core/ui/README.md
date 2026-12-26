@@ -64,6 +64,28 @@ settings_screen :: proc(c: ^ui.Context, app: ^App) {
 }
 ```
 
+## Drawing a graph
+
+There is no graph component. Turn each value into a place on the screen and draw there:
+
+```odin
+line_graph :: proc(c: ^ui.Context, plot: ui.Rect, values: []f32, low, high: f32) {
+	size := ui.rect_size(plot)
+	previous: ui.Vec2
+	for value, i in values {
+		x := plot.min.x + size.x * f32(i) / f32(len(values) - 1)
+		y := plot.max.y - size.y * (value - low) / (high - low) // y points down
+		if i > 0 {
+			ui.draw_line(c, previous, {x, y}, c.theme.accent, 2)
+		}
+		previous = {x, y}
+	}
+}
+```
+
+`demo.odin` on the `ui_library` branch also has bars, and a graph that shows the value under
+the pointer.
+
 ## Things to know
 
 - **Ids** name a widget across frames. Two widgets with the same id share hover, drags and

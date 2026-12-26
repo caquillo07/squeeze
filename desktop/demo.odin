@@ -2,6 +2,7 @@ package main
 
 import "../core/ui"
 import "core:fmt"
+import "core:math"
 
 // Everything core/ui can do, on one screen. To try something else, write a screen like this
 // one and call it from app_update_and_render instead.
@@ -54,10 +55,20 @@ demo_screen :: proc(c: ^ui.Context, d: ^Demo) {
 	}
 
 	area := ui.rect_inset(screen, {SectionGap, 8})
-	left := ui.cut_left(&area, (ui.rect_size(area).x - SectionGap) / 2)
-	ui.cut_left(&area, SectionGap)
+	right := ui.cut_top(&area, 300)
+	left := ui.cut_left(&right, (ui.rect_size(right).x - SectionGap) / 2)
+	ui.cut_left(&right, SectionGap)
 	demo_text(c, left)
-	demo_components(c, d, area)
+	demo_components(c, d, right)
+
+	demo_title(c, &area, "Drawing a graph")
+	graphs := ui.cut_top(&area, 180)
+	width := (ui.rect_size(graphs).x - 2 * SectionGap) / 3
+	demo_line_graph(c, ui.cut_left(&graphs, width))
+	ui.cut_left(&graphs, SectionGap)
+	demo_bar_graph(c, ui.cut_left(&graphs, width))
+	ui.cut_left(&graphs, SectionGap)
+	demo_pointer_graph(c, graphs)
 }
 
 demo_toolbar :: proc(c: ^ui.Context, d: ^Demo, area: ui.Rect) {
@@ -207,4 +218,85 @@ demo_shapes :: proc(c: ^ui.Context, r: ui.Rect) {
 			ui.draw_line(c, {shape.min.x, shape.max.y}, {shape.max.x, shape.min.y}, c.theme.accent, 3)
 		}
 	}
+}
+
+// ── Drawing a graph ─────────────────────────
+//
+// There is no graph component. A graph is a loop that turns each value into a place on the
+// screen and draws something there. These are three of them, from simple to less simple.
+
+demo_line_graph :: proc(c: ^ui.Context, r: ui.Rect) {
+	Low :: 0
+	High :: 10
+	values := [?]f32{2, 3, 2.5, 4, 6, 5.5, 7, 6, 8, 9, 7.5, 8}
+
+	ui.draw_rect(c, r, c.theme.panel, 6)
+	plot := ui.rect_inset(r, {14, 14})
+	size := ui.rect_size(plot)
+	previous: ui.Vec2
+	for value, i in values {
+		// From data to screen. The first value is at the left edge and the last one at the
+		// right. y points down on a screen, so go up from the bottom.
+		x := plot.min.x + size.x * f32(i) / (len(values) - 1)
+		y := plot.max.y - size.y * (value - Low) / (High - Low)
+		point := ui.Vec2{x, y}
+		if i > 0 {
+			ui.draw_line(c, previous, point, c.theme.accent, 2)
+		}
+		previous = point
+	}
+}
+
+demo_bar_graph :: proc(c: ^ui.Context, r: ui.Rect) {
+	High :: 10
+	Gap :: 6
+	names := [?]string{"Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"}
+	values := [?]f32{4, 6, 5, 8, 9, 3, 2}
+
+	ui.draw_rect(c, r, c.theme.panel, 6)
+	plot := ui.rect_inset(r, {14, 14})
+	labels := ui.cut_bottom(&plot, 18)
+	size := ui.rect_size(plot)
+	width := size.x / len(values)
+	for value, i in values {
+		// Each bar gets the same share of the width, and stands on the bottom.
+		left := plot.min.x + width * f32(i)
+		top := plot.max.y - size.y * value / High
+		ui.draw_rect(c, {{left + Gap / 2, top}, {left + width - Gap / 2, plot.max.y}}, c.theme.accent, 3)
+		ui.draw_text(c, ui.cut_left(&labels, width), .Caption, c.theme.text_dim, names[i], .Center)
+	}
+}
+
+// Shows the value under the pointer, which takes the step from data to screen backwards.
+demo_pointer_graph :: proc(c: ^ui.Context, r: ui.Rect) {
+	Low :: 0
+	High :: 30
+	values := [24]f32{11, 10, 10, 9, 9, 10, 12, 14, 17, 19, 21, 23, 24, 25, 25, 24, 23, 21, 19, 17, 15, 14, 13, 12}
+	last := f32(len(values) - 1)
+
+	ui.draw_rect(c, r, c.theme.panel, 6)
+	plot := ui.rect_inset(r, {14, 14})
+	header := ui.cut_top(&plot, 18)
+	size := ui.rect_size(plot)
+
+	points: [len(values)]ui.Vec2
+	for value, i in values {
+		points[i].x = plot.min.x + size.x * f32(i) / last
+		points[i].y = plot.max.y - size.y * (value - Low) / (High - Low)
+	}
+	for i in 1 ..< len(points) {
+		ui.draw_line(c, points[i - 1], points[i], c.theme.accent, 2)
+	}
+
+	if !ui.interact(c, ui.id("pointer_graph"), r).hovered {
+		ui.draw_text(c, header, .Caption, c.theme.text_dim, "Move the pointer over it")
+		return
+	}
+	// From screen to data: how far along the plot the pointer is, as an index.
+	along := (c.input.mouse.x - plot.min.x) / size.x
+	index := int(math.round(clamp(along, 0, 1) * last))
+	point := points[index]
+	ui.draw_rect(c, {{point.x - 0.5, plot.min.y}, {point.x + 0.5, plot.max.y}}, c.theme.text_faint)
+	ui.draw_rect(c, {point - 4, point + 4}, c.theme.text, 4)
+	ui.draw_text(c, header, .Caption, c.theme.text, fmt.tprintf("%02d:00  %.0f degrees", index, values[index]))
 }
