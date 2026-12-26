@@ -376,3 +376,27 @@ text_field_takes_keys :: proc(t: ^testing.T) {
 	end(c)
 	testing.expect_value(t, field.caret, 2)
 }
+
+@(test)
+typing_replaces_a_selected_field :: proc(t: ^testing.T) {
+	field: Text_Field
+	fill :: proc(field: ^Text_Field) {
+		text_field_clear(field)
+		text_field_insert(field, "old")
+		text_field_key(field, {key = .A, modifiers = {.Shortcut}})
+	}
+	Try :: struct {
+		press: Key_Press,
+		text:  string,
+		caret: int,
+	}
+	for try in ([]Try{{{character = 'x'}, "x", 1}, {{key = .Backspace}, "", 0}, {{key = .Left}, "old", 0}, {{key = .Right}, "old", 3}}) {
+		fill(&field)
+		testing.expect(t, field.is_selected)
+		changed := text_field_key(&field, try.press)
+		testing.expect_value(t, changed, try.text != "old")
+		testing.expect_value(t, string(field.text[:]), try.text)
+		testing.expect_value(t, field.caret, try.caret)
+		testing.expect(t, !field.is_selected)
+	}
+}

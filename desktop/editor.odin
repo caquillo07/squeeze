@@ -18,7 +18,9 @@ Editor :: struct {
 	documents:     [dynamic]^Document, // the open files, as in the tabs from left to right
 	document:      ^Document, // on screen, one of those; nil when there are none
 	tabs:          Tabs, // see editor_tabs.odin
+	panel:         Editor_Panel, // see editor_panel.odin
 	symbols:       Symbols, // see editor_symbols.odin
+	search:        Project_Search, // see editor_search.odin
 	vim:           Vim, // see editor_vim.odin
 	watch:         ^File_Watch, // of the documents
 	was_focused:   bool, // the window
@@ -62,6 +64,7 @@ editor_init :: proc(e: ^Editor, folder: string) {
 	e.tree_open = true
 	e.tree_width = 344
 	symbols_init(&e.symbols, folder)
+	text_search_init(&e.search.text, folder, wake_app)
 	e.watch = file_watch_start(wake_app)
 }
 
@@ -72,13 +75,14 @@ editor_screen :: proc(c: ^ui.Context, e: ^Editor) {
 
 	editor_update_files(c, e)
 	symbols_update(c, e)
-	if e.symbols.panel == .Closed {
+	search_update(c, e)
+	if e.panel == .Closed {
 		editor_update_tabs(c, e)
 	}
 
-	// While the panel for symbols is open, the mouse is only there for the panel.
+	// While a panel is open, the mouse is only there for the panel.
 	input := c.input
-	if e.symbols.panel != .Closed {
+	if e.panel != .Closed {
 		c.input.mouse = {-1000, -1000}
 		c.input.mouse_pressed = false
 		c.input.scroll = {}
@@ -114,9 +118,7 @@ editor_screen :: proc(c: ^ui.Context, e: ^Editor) {
 	editor_text_panel(c, e, screen)
 
 	c.input = input
-	if e.symbols.panel != .Closed {
-		symbols_panel(c, e, {{0, 0}, c.size})
-	}
+	editor_draw_panel(c, e, {{0, 0}, c.size})
 }
 
 // ── Real ────────────────────────────────────

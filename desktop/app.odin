@@ -71,6 +71,7 @@ app_can_quit :: proc(app: ^App_State, time: f64) -> bool {
 
 app_close :: proc(app: ^App_State) {
 	index.stop(&app.editor.symbols.code_index)
+	text_search_stop(&app.editor.search.text)
 }
 
 // Advances the app and builds its screen. The frame's wake_after says when to call this

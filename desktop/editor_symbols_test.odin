@@ -93,9 +93,9 @@ going_to_symbols :: proc(t: ^testing.T) {
 	frame(app, {key = .O, modifiers = shortcut})
 	type(app, "nothing like this")
 	frame(app, {key = .Enter})
-	testing.expect_value(t, app.editor.symbols.panel, Symbols_Panel.Search)
+	testing.expect_value(t, app.editor.panel, Editor_Panel.Symbols)
 	frame(app, {key = .Escape})
 	frame(app)
-	testing.expect_value(t, app.editor.symbols.panel, Symbols_Panel.Closed)
+	testing.expect_value(t, app.editor.panel, Editor_Panel.Closed)
 	testing.expect_value(t, app.ui.focus, ui.id(EditorText))
 }
