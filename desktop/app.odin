@@ -1,5 +1,6 @@
 package main
 
+import "../core/index"
 import "../core/ui"
 
 // math and other stuff
@@ -60,6 +61,10 @@ app_init :: proc(app: ^App_State, folder: string) {
 		panic("Failed to allocate the UI")
 	}
 	editor_init(&app.editor, folder)
+}
+
+app_close :: proc(app: ^App_State) {
+	index.stop(&app.editor.symbols.code_index)
 }
 
 // Advances the app and builds its screen. The frame's wake_after says when to call this

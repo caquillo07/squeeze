@@ -53,9 +53,11 @@ Document_View :: struct {
 	scroll_x:       f32,
 	caret_moved_at: f64, // Input.time; the blinking starts over from here
 	widest_line:    f32, // of the ones on screen last frame, in logical units
+	show_caret:     bool, // the caret jumped: put it well inside the view on the next frame
 }
 
-document_view :: proc(c: ^ui.Context, d: ^Document, area: ui.Rect) {
+// Returns true when a click asked for the definition of the name it put the caret on.
+document_view :: proc(c: ^ui.Context, d: ^Document, area: ui.Rect) -> (wants_definition: bool) {
 	id := ui.id(EditorText)
 	character_width := ui.text_width(c, .Code, "0")
 	digits := max(math.count_digits_of_base(len(d.lines), 10), 2)
@@ -83,8 +85,15 @@ document_view :: proc(c: ^ui.Context, d: ^Document, area: ui.Rect) {
 	// Known here, so an edit at the end can scroll to its new line right away.
 	height := f32(len(d.lines) * LineHeight)
 	view.scroll.content_height = height
+	if view.show_caret {
+		view.show_caret = false
+		view.caret_moved_at = c.input.time
+		document_scroll_to_caret(d, view_size, character_width)
+		// A third from the top, so what comes after it is there to read.
+		view.scroll.offset = f32(document_line_at(d, d.caret) * LineHeight) - math.round(view_size.y / 3)
+	}
 	content := ui.begin_scroll(c, area, 0, &view.scroll)
-	document_mouse(c, d, text_area, content.min.y, text_left, character_width)
+	wants_definition = document_mouse(c, d, text_area, content.min.y, text_left, character_width)
 
 	ui.draw_rect(c, area, editor_colors.background)
 	first := int((area.min.y - content.min.y) / LineHeight)
@@ -123,6 +132,7 @@ document_view :: proc(c: ^ui.Context, d: ^Document, area: ui.Rect) {
 
 	content.min.y += height
 	ui.end_scroll(c, area, &view.scroll, content)
+	return wants_definition
 }
 
 // Copy, cut and paste. Returns false for any other key.
@@ -162,13 +172,22 @@ document_scroll_to_caret :: proc(d: ^Document, view_size: ui.Vec2, character_wid
 }
 
 // Click puts the caret, with Shift it extends the selection, and dragging selects. A
-// double-click selects a word and a triple-click a line.
+// double-click selects a word and a triple-click a line. Returns true for a click with Shortcut
+// held.
 @(private = "file")
-document_mouse :: proc(c: ^ui.Context, d: ^Document, area: ui.Rect, content_top, text_left, character_width: f32) {
+document_mouse :: proc(
+	c: ^ui.Context,
+	d: ^Document,
+	area: ui.Rect,
+	content_top, text_left, character_width: f32,
+) -> (
+	wants_definition: bool,
+) {
 	id := ui.id(EditorText)
-	s := ui.interact(c, id, area, .Text)
+	to_definition := d.is_odin && .Shortcut in c.input.modifiers
+	s := ui.interact(c, id, area, .Hand if to_definition else .Text)
 	if !s.held && !s.pressed {
-		return
+		return false
 	}
 	mouse := c.input.mouse
 	line := clamp(int(math.floor((mouse.y - content_top) / LineHeight)), 0, len(d.lines) - 1)
@@ -184,8 +203,9 @@ document_mouse :: proc(c: ^ui.Context, d: ^Document, area: ui.Rect, content_top,
 			document_select_line(d, at)
 		} else {
 			document_move(d, at, .Shift in c.input.modifiers)
+			return to_definition
 		}
-		return
+		return false
 	}
 
 	// Past the top or the bottom, keep scrolling: faster the further away.
@@ -203,6 +223,7 @@ document_mouse :: proc(c: ^ui.Context, d: ^Document, area: ui.Rect, content_top,
 		document_move(d, at, true)
 		d.view.caret_moved_at = c.input.time
 	}
+	return false
 }
 
 @(private = "file")

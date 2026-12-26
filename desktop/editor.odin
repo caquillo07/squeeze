@@ -15,6 +15,7 @@ Editor :: struct {
 	tree_width: f32,
 	document:   ^Document, // on screen; nil before the first file
 	changed:    [dynamic]^Document, // left with edits in them; they come back when opened again
+	symbols:    Symbols, // see editor_symbols.odin
 }
 
 EditorTheme :: ui.Theme {
@@ -46,6 +47,7 @@ editor_init :: proc(e: ^Editor, folder: string) {
 	tree_init(&e.tree, folder)
 	e.tree_open = true
 	e.tree_width = 344
+	symbols_init(&e.symbols, folder)
 }
 
 editor_open_file :: proc(e: ^Editor, path: string) {
@@ -54,8 +56,10 @@ editor_open_file :: proc(e: ^Editor, path: string) {
 			return
 		}
 		if document_is_changed(e.document) {
+			symbols_index_document(&e.symbols, e.document)
 			append(&e.changed, e.document)
 		} else {
+			symbols_forget_document(&e.symbols, e.document)
 			document_close(e.document)
 		}
 	}
@@ -67,11 +71,22 @@ editor_open_file :: proc(e: ^Editor, path: string) {
 		}
 	}
 	e.document = document_open(path)
+	symbols_index_document(&e.symbols, e.document)
 }
 
 editor_screen :: proc(c: ^ui.Context, e: ^Editor) {
 	if c.next_focus == 0 {
 		ui.take_focus(c, ui.id(TreeId))
+	}
+
+	symbols_update(c, e)
+
+	// While the panel for symbols is open, the mouse is only there for the panel.
+	input := c.input
+	if e.symbols.panel != .Closed {
+		c.input.mouse = {-1000, -1000}
+		c.input.mouse_pressed = false
+		c.input.scroll = {}
 	}
 
 	screen := ui.Rect{{0, 0}, c.size}
@@ -102,6 +117,11 @@ editor_screen :: proc(c: ^ui.Context, e: ^Editor) {
 		ui.pop_clip(c)
 	}
 	editor_text_panel(c, e, screen)
+
+	c.input = input
+	if e.symbols.panel != .Closed {
+		symbols_panel(c, e, {{0, 0}, c.size})
+	}
 }
 
 // ── Real ────────────────────────────────────
@@ -137,6 +157,7 @@ editor_text_panel :: proc(c: ^ui.Context, e: ^Editor, area: ui.Rect) {
 	}
 	if editor_tab(c, d, header) {
 		// Closing the tab forgets the edits.
+		symbols_forget_document(&e.symbols, d)
 		document_close(d)
 		e.document = nil
 		ui.take_focus(c, ui.id(TreeId))
@@ -149,7 +170,9 @@ editor_text_panel :: proc(c: ^ui.Context, e: ^Editor, area: ui.Rect) {
 	}
 	// Short of the bottom, so a full row of color doesn't cover the round corners.
 	ui.cut_bottom(&rest, 4)
-	document_view(c, d, rest)
+	if document_view(c, d, rest) {
+		editor_go_to_definition(c, e)
+	}
 	draw_icon(c, .Check, {rest.max.x - 13, rest.min.y + 14}, {89, 158, 94, 255})
 }
 
@@ -224,7 +247,9 @@ editor_toolbar :: proc(c: ^ui.Context, e: ^Editor, area: ui.Rect) {
 
 	// From the right edge to the left.
 	icon_button(c, "settings", .Settings, ui.cut_right(&bar, SideWidth))
-	icon_button(c, "search", .Search, ui.cut_right(&bar, 38))
+	if icon_button(c, "search", .Search, ui.cut_right(&bar, 38)) {
+		symbols_open_search(c, e) // this one works
+	}
 	draw_icon(c, .Chevron_Down, {ui.cut_right(&bar, 24).min.x + 12, middle}, Text)
 	ui.cut_right(&bar, 10)
 	label := ui.cut_right(&bar, ui.text_width(c, .Body, "New session"))
@@ -300,7 +325,8 @@ editor_right_icons :: proc(c: ^ui.Context, area: ui.Rect) {
 	icon_button(c, "tasks", .Checklist, ui.cut_top(&strip, RowHeight))
 }
 
-// The breadcrumbs, the caret position, the line ending and what Tab inserts are real.
+// The breadcrumbs, the caret position, the line ending and what Tab inserts are real. So is what
+// comes in place of the blame when a definition isn't found.
 @(private = "file")
 editor_status :: proc(c: ^ui.Context, e: ^Editor, area: ui.Rect) {
 	color := c.theme.text_faint
@@ -331,7 +357,12 @@ editor_status :: proc(c: ^ui.Context, e: ^Editor, area: ui.Rect) {
 	}
 	ui.cut_right(&bar, 16)
 	blame := "Blame: you, 2 hours ago"
-	ui.draw_text(c, ui.cut_right(&bar, ui.text_width(c, .Body, blame)), .Body, color, blame)
+	blame_color := color
+	if left := e.symbols.message_until - c.input.time; left > 0 {
+		blame, blame_color = e.symbols.message, c.theme.text
+		ui.request_frame(c, left)
+	}
+	ui.draw_text(c, ui.cut_right(&bar, ui.text_width(c, .Body, blame)), .Body, blame_color, blame)
 	ui.cut_right(&bar, 16)
 	ui.draw_text(c, ui.cut_right(&bar, ui.text_width(c, .Body, "up-to-date")), .Body, color, "up-to-date")
 	ui.cut_right(&bar, 24)
@@ -347,12 +378,15 @@ editor_status :: proc(c: ^ui.Context, e: ^Editor, area: ui.Rect) {
 	// The folders down to the open file.
 	ui.push_clip(c, bar)
 	folder := e.tree.entries[0]
-	box := ui.Vec2{bar.min.x + 5, middle}
-	ui.draw_border(c, {box - 4, box + 4}, c.theme.accent, 1.5, 1)
-	ui.cut_left(&bar, 13)
-	ui.draw_text(c, ui.cut_left(&bar, ui.text_width(c, .Body, folder.name)), .Body, color, folder.name)
+	inside := strings.trim_prefix(e.document.path, folder.path) if e.document != nil else ""
+	is_outside := e.document != nil && len(inside) == len(e.document.path) // a definition can be
+	if !is_outside {
+		box := ui.Vec2{bar.min.x + 5, middle}
+		ui.draw_border(c, {box - 4, box + 4}, c.theme.accent, 1.5, 1)
+		ui.cut_left(&bar, 13)
+		ui.draw_text(c, ui.cut_left(&bar, ui.text_width(c, .Body, folder.name)), .Body, color, folder.name)
+	}
 	if e.document != nil {
-		inside := strings.trim_prefix(e.document.path, folder.path)
 		inside = strings.trim_prefix(inside, "/")
 		for part in strings.split_iterator(&inside, "/") {
 			draw_icon(c, .Chevron_Right, ui.rect_center(ui.cut_left(&bar, 26)), color)
