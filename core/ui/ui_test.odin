@@ -299,3 +299,56 @@ scroll_reaches_the_end_of_very_long_content :: proc(t: ^testing.T) {
 	testing.expect_value(t, s.content_height, Height)
 	testing.expect_value(t, s.offset, Height - 100)
 }
+
+@(test)
+text_field_takes_keys :: proc(t: ^testing.T) {
+	c := test_context()
+	field: Text_Field
+	area := Rect{{10, 10}, {60, 30}} // about eight characters
+	press :: proc(c: ^Context, area: Rect, field: ^Text_Field, press: Key_Press) -> bool {
+		@(static) keys: [1]Key_Press // the context points at it until the next begin
+		keys[0] = press
+		begin(c, {keys = keys[:], window_focused = true}, TestSize, 1, 0)
+		changed := text_field(c, id("field"), area, field)
+		end(c)
+		return changed
+	}
+	begin(c, {}, TestSize, 1, 0)
+	take_focus(c, id("field"))
+	end(c)
+
+	for character in "one two é" {
+		testing.expect(t, press(c, area, &field, {character = character}))
+	}
+	testing.expect_value(t, string(field.text[:]), "one two é")
+	testing.expect_value(t, field.caret, len(field.text))
+	testing.expect(t, field.shift > 0, "the caret has to stay in view")
+
+	testing.expect(t, press(c, area, &field, {key = .Backspace}))
+	testing.expect_value(t, string(field.text[:]), "one two ")
+	testing.expect(t, !press(c, area, &field, {key = .Left, modifiers = {.Word}}))
+	testing.expect_value(t, field.caret, len("one "))
+	testing.expect(t, press(c, area, &field, {key = .Backspace, modifiers = {.Word}}))
+	testing.expect_value(t, string(field.text[:]), "two ")
+	testing.expect(t, press(c, area, &field, {key = .Delete, modifiers = {.Word}}))
+	testing.expect_value(t, string(field.text[:]), " ")
+	testing.expect(t, !press(c, area, &field, {key = .Up}))
+	testing.expect_value(t, field.shift, 0)
+
+	// A paste loses its new lines, and what is too long.
+	text_field_insert(&field, "a\nb\t")
+	testing.expect_value(t, string(field.text[:]), "ab ")
+	for _ in 0 ..< MaxFieldBytes {
+		text_field_insert(&field, "é")
+	}
+	testing.expect_value(t, len(field.text), MaxFieldBytes - 1)
+
+	// A click puts the caret between the closest two characters.
+	text_field_clear(&field)
+	text_field_insert(&field, "abc")
+	x := area.min.x + text_width(c, .Body, "ab") + 1
+	begin(c, {mouse = {x, 20}, mouse_pressed = true, mouse_down = true}, TestSize, 1, 0)
+	text_field(c, id("field"), area, &field)
+	end(c)
+	testing.expect_value(t, field.caret, 2)
+}
