@@ -122,7 +122,7 @@ scroll_stops_at_the_end_of_its_content :: proc(t: ^testing.T) {
 	s: Scroll
 	// The first frame only measures, so it has to ask for a second one.
 	_, frame := scroll_frame(c, &s, {mouse = {50, 50}})
-	testing.expect_value(t, s.content_height, 250)
+	testing.expect_value(t, s.content_size, 250)
 	testing.expect_value(t, frame.wake_after, Maybe(f64)(0))
 	_, frame = scroll_frame(c, &s, {mouse = {50, 50}})
 	testing.expect_value(t, frame.wake_after, nil)
@@ -177,6 +177,30 @@ scroll_bar_drags_and_pages :: proc(t: ^testing.T) {
 	// Below the bar.
 	scroll_frame(c, &s, {mouse = {94, 90}, mouse_down = true, mouse_pressed = true})
 	testing.expect(t, abs(s.offset - 100) < 0.01)
+}
+
+@(test)
+scroll_sideways :: proc(t: ^testing.T) {
+	c := test_context()
+	s: Scroll
+	frame :: proc(c: ^Context, s: ^Scroll, input: Input) {
+		begin(c, input, TestSize, 1, 1.0 / 60.0)
+		begin_scroll_sideways(c, TestView, s, 250)
+		end_scroll_sideways(c, TestView, s)
+		end(c)
+	}
+	// Mostly down is not sideways.
+	frame(c, &s, {mouse = {50, 50}, scroll = {2, -3}})
+	testing.expect_value(t, s.offset, 0)
+	frame(c, &s, {mouse = {50, 50}, scroll = {1, 0}})
+	testing.expect_value(t, s.offset, 24)
+	frame(c, &s, {mouse = {50, 50}, scroll = {1000, 0}})
+	testing.expect_value(t, s.offset, 150)
+
+	// The bar is at the bottom.
+	frame(c, &s, {mouse = {90, 94}, mouse_down = true, mouse_pressed = true})
+	frame(c, &s, {mouse = {-900, 94}, mouse_down = true})
+	testing.expect_value(t, s.offset, 0)
 }
 
 @(test)
@@ -296,7 +320,7 @@ scroll_reaches_the_end_of_very_long_content :: proc(t: ^testing.T) {
 		end_scroll(c, TestView, &s, rest)
 		end(c)
 	}
-	testing.expect_value(t, s.content_height, Height)
+	testing.expect_value(t, s.content_size, Height)
 	testing.expect_value(t, s.offset, Height - 100)
 }
 

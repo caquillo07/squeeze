@@ -258,7 +258,7 @@ symbols_panel :: proc(c: ^ui.Context, e: ^Editor, area: ui.Rect) {
 		selected_top := f32(s.selected * RowHeight)
 		s.scroll.offset = clamp(s.scroll.offset, selected_top + RowHeight - ui.rect_size(rest).y, selected_top)
 	}
-	s.scroll.content_height = f32(len(s.places) * RowHeight)
+	s.scroll.content_size = f32(len(s.places) * RowHeight)
 	content := ui.begin_scroll(c, rest, 0, &s.scroll)
 	first := int((rest.min.y - content.min.y) / RowHeight)
 	last := min(first + rows, len(s.places) - 1)
@@ -274,7 +274,7 @@ symbols_panel :: proc(c: ^ui.Context, e: ^Editor, area: ui.Rect) {
 		}
 		draw_symbol_row(c, s, s.places[i], row, i == s.selected, signal.hovered)
 	}
-	content.min.y += s.scroll.content_height
+	content.min.y += s.scroll.content_size
 	ui.end_scroll(c, rest, &s.scroll, content)
 
 	if chosen >= 0 && chosen < len(s.places) {

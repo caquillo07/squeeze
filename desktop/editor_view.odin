@@ -55,16 +55,19 @@ editor_colors := EditorColors {
 
 Document_View :: struct {
 	scroll:         ui.Scroll,
-	scroll_x:       f32,
+	sideways:       ui.Scroll,
 	caret_moved_at: f64, // Input.time; the blinking starts over from here
 	height:         f32, // of the text on screen last frame, in logical units
-	widest_line:    f32, // of the ones on screen last frame, in logical units
 	show_caret:     bool, // the caret jumped: put it well inside the view on the next frame
 }
 
 // Returns true when a click asked for the definition of the name it put the caret on.
-document_view :: proc(c: ^ui.Context, d: ^Document, vim: ^Vim, area: ui.Rect) -> (wants_definition: bool) {
+document_view :: proc(c: ^ui.Context, d: ^Document, vim: ^Vim, whole_area: ui.Rect) -> (wants_definition: bool) {
 	id := ui.id(EditorText)
+	area := whole_area
+	if c.input.scroll_bars_always && d.view.sideways.visible {
+		ui.cut_bottom(&area, ui.ScrollBarArea) // that bar has a track of its own
+	}
 	character_width := ui.text_width(c, .Code, "0")
 	digits := max(math.count_digits_of_base(len(d.lines), 10), 2)
 	gutter_width := math.round(f32(digits) * character_width) + 4 + GutterPadding
@@ -87,16 +90,9 @@ document_view :: proc(c: ^ui.Context, d: ^Document, vim: ^Vim, area: ui.Rect) ->
 			ui.request_frame(c) // the status bar was drawn before, and Vim's caret doesn't blink
 		}
 	}
-	if ui.rect_contains(area, c.input.mouse) && c.input.scroll.x != 0 {
-		// The library only scrolls up and down. This stops at the end of the longest line on
-		// screen, but never moves the text back by itself.
-		limit := max(view.widest_line + 4 * character_width - view_size.x, view.scroll_x, 0)
-		view.scroll_x = clamp(view.scroll_x + c.input.scroll.x * 24, 0, limit)
-	}
-
 	// Known here, so an edit at the end can scroll to its new line right away.
 	height := f32(len(d.lines) * LineHeight)
-	view.scroll.content_height = height
+	view.scroll.content_size = height
 	if view.show_caret {
 		view.show_caret = false
 		view.caret_moved_at = c.input.time
@@ -104,10 +100,15 @@ document_view :: proc(c: ^ui.Context, d: ^Document, vim: ^Vim, area: ui.Rect) ->
 		// A third from the top, so what comes after it is there to read.
 		view.scroll.offset = f32(document_line_at(d, d.caret) * LineHeight) - math.round(view_size.y / 3)
 	}
+	// Up to the other scroll bar.
+	sideways_area := ui.Rect{text_area.min, whole_area.max - {ui.ScrollBarArea, 0}}
+	text_width := TextPadding + f32(document_columns(d) + MarginColumns) * character_width
+	ui.begin_scroll_sideways(c, sideways_area, &view.sideways, text_width)
+	scroll_x := math.round(view.sideways.offset)
 	content := ui.begin_scroll(c, area, 0, &view.scroll)
 	// On top of the text, so they ask for the mouse first. They are drawn after it.
 	conflicts := document_conflicts(d)
-	buttons_at := ui.Vec2{text_left - view.scroll_x + f32(len(ConflictStart) + 3) * character_width, content.min.y}
+	buttons_at := ui.Vec2{text_left - scroll_x + f32(len(ConflictStart) + 3) * character_width, content.min.y}
 	if conflict, pick, clicked := conflict_buttons_input(c, conflicts, buttons_at); clicked {
 		document_pick(d, conflict, pick)
 		conflicts = document_conflicts(d)
@@ -140,18 +141,16 @@ document_view :: proc(c: ^ui.Context, d: ^Document, vim: ^Vim, area: ui.Rect) ->
 	ui.draw_rect(c, ui.cut_left(&text_area, 1), editor_colors.guide)
 
 	ui.push_clip(c, text_area)
-	left := text_left - view.scroll_x
+	left := text_left - scroll_x
 	for column in ([?]int{80, 120}) {
 		x := math.round(left + f32(column) * character_width)
 		color := editor_colors.guide if column == 80 else editor_colors.guide_2
 		ui.draw_rect(c, {{x, area.min.y}, {x + 1, area.max.y}}, color)
 	}
-	view.widest_line = 0
 	for line in first ..= last {
 		origin := ui.Vec2{left, content.min.y + f32(line * LineHeight)}
 		draw_selection(c, d, line, origin, text_area.max.x, character_width)
-		width := draw_code_line(c, d, line, origin, text_area, character_width)
-		view.widest_line = max(view.widest_line, width)
+		draw_code_line(c, d, line, origin, text_area, character_width)
 	}
 	if c.focus == id && c.input.window_focused {
 		origin := ui.Vec2{left, content.min.y + f32(caret_line * LineHeight)}
@@ -166,6 +165,7 @@ document_view :: proc(c: ^ui.Context, d: ^Document, vim: ^Vim, area: ui.Rect) ->
 
 	content.min.y += height
 	ui.end_scroll(c, area, &view.scroll, content)
+	ui.end_scroll_sideways(c, sideways_area, &view.sideways)
 	return wants_definition
 }
 
@@ -271,17 +271,37 @@ document_clipboard_key :: proc(d: ^Document, press: ui.Key_Press) -> bool {
 	return false
 }
 
+MarginColumns :: 4 // to see next to the caret, and after the longest line
+
+// How wide the text is. The line with the most bytes is taken for the longest one, so a line with
+// many tabs can be longer and still end up a little outside. Counting the columns of every line
+// would be a look at the whole text in every frame.
+@(private = "file")
+document_columns :: proc(d: ^Document) -> int {
+	longest, most := 0, -1
+	for line, i in d.lines {
+		end := d.lines[i + 1].start if i + 1 < len(d.lines) else len(d.text)
+		if end - line.start > most {
+			longest, most = i, end - line.start
+		}
+	}
+	if most > 10_000 {
+		return most // counting these would take too long as well
+	}
+	return document_column_at(d, document_line_end(d, longest))
+}
+
 // Moves the view as little as possible.
 @(private = "file")
 document_scroll_to_caret :: proc(d: ^Document, view_size: ui.Vec2, character_width: f32) {
-	Margin :: 4 // characters to see next to the caret
 	view := &d.view
 	top := f32(document_line_at(d, d.caret) * LineHeight)
 	view.scroll.offset = clamp(view.scroll.offset, top + LineHeight - view_size.y, top)
 
 	x := f32(document_column_at(d, d.caret)) * character_width
-	margin := Margin * character_width
-	view.scroll_x = max(clamp(view.scroll_x, x + margin - view_size.x, max(x - margin, 0)), 0)
+	margin := MarginColumns * character_width
+	width := view_size.x - ui.ScrollBarArea
+	view.sideways.offset = max(clamp(view.sideways.offset, x + margin - width, max(x - margin, 0)), 0)
 }
 
 // Click puts the caret, with Shift it extends the selection, and dragging selects. A
@@ -304,7 +324,7 @@ document_mouse :: proc(
 	}
 	mouse := c.input.mouse
 	line := clamp(int(math.floor((mouse.y - content_top) / LineHeight)), 0, len(d.lines) - 1)
-	column := (mouse.x - text_left + d.view.scroll_x) / character_width
+	column := (mouse.x - text_left + math.round(d.view.sideways.offset)) / character_width
 	at := document_at_column(d, line, column)
 
 	if s.pressed {
@@ -357,16 +377,8 @@ draw_selection :: proc(c: ^ui.Context, d: ^Document, line: int, origin: ui.Vec2,
 	ui.draw_rect(c, {{from, origin.y}, {to, origin.y + LineHeight}}, editor_colors.selection)
 }
 
-// Returns how wide the line is, or at least how wide the part up to the edge of the view is.
 @(private = "file")
-draw_code_line :: proc(
-	c: ^ui.Context,
-	d: ^Document,
-	line: int,
-	origin: ui.Vec2,
-	view: ui.Rect,
-	character_width: f32,
-) -> f32 {
+draw_code_line :: proc(c: ^ui.Context, d: ^Document, line: int, origin: ui.Vec2, view: ui.Rect, character_width: f32) {
 	text := document_line_text(d, line)
 	inside := d.lines[line].inside
 	column, depth := 0, 0
@@ -394,7 +406,7 @@ draw_code_line :: proc(
 		for character in text[at:end] {
 			x := origin.x + f32(column) * character_width
 			if x > view.max.x {
-				return x - origin.x
+				return
 			}
 			is_blank := character == ' ' || character == '\t'
 			in_indentation &&= is_blank
@@ -412,7 +424,6 @@ draw_code_line :: proc(
 		}
 		at = end
 	}
-	return f32(column) * character_width
 }
 
 // It covers a character, and doesn't blink.
