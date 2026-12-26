@@ -85,7 +85,7 @@ Frame :: struct {
 // #load does that.
 init :: proc(
 	c: ^Context,
-	regular_font, semibold_font: []u8,
+	regular_font, semibold_font, mono_font: []u8,
 	theme: Theme,
 	allocator := context.allocator,
 ) -> mem.Allocator_Error {
@@ -98,7 +98,8 @@ init :: proc(
 	// The fonts are compiled in, so a bad one is a broken build.
 	regular_ok := stbtt.InitFont(&c.fonts[.Regular], raw_data(regular_font), 0)
 	semibold_ok := stbtt.InitFont(&c.fonts[.Semibold], raw_data(semibold_font), 0)
-	assert(bool(regular_ok) && bool(semibold_ok), "embedded font is not a TrueType or OpenType file")
+	mono_ok := stbtt.InitFont(&c.fonts[.Mono], raw_data(mono_font), 0)
+	assert(bool(regular_ok && semibold_ok && mono_ok), "embedded font is not a TrueType or OpenType file")
 	return nil
 }
 

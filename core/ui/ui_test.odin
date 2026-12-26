@@ -14,7 +14,8 @@ test_context :: proc() -> ^Context {
 	c := new(Context, context.temp_allocator)
 	regular := #load("../../desktop/fonts/Inter-Regular.otf")
 	semibold := #load("../../desktop/fonts/Inter-SemiBold.otf")
-	assert(init(c, regular, semibold, DarkTheme, context.temp_allocator) == nil)
+	mono := #load("../../desktop/fonts/JetBrainsMono-Medium.ttf")
+	assert(init(c, regular, semibold, mono, DarkTheme, context.temp_allocator) == nil)
 	return c
 }
 

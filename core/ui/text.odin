@@ -24,6 +24,7 @@ Text_Style :: enum {
 	Strong, // section headers, buttons
 	Title,
 	Icon,
+	Code, // every character is equally wide
 }
 
 Style_Font :: struct {
@@ -34,6 +35,7 @@ Style_Font :: struct {
 Font :: enum {
 	Regular,
 	Semibold,
+	Mono,
 }
 
 style_fonts := [Text_Style]Style_Font {
@@ -42,6 +44,7 @@ style_fonts := [Text_Style]Style_Font {
 	.Strong  = {.Semibold, 12},
 	.Title   = {.Semibold, 13},
 	.Icon    = {.Regular, 16},
+	.Code    = {.Mono, 14},
 }
 
 Align :: enum {

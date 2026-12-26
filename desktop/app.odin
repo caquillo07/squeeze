@@ -46,7 +46,8 @@ App_Input :: struct {
 app_init :: proc(app: ^App_State) {
 	regular_font := #load("fonts/Inter-Regular.otf")
 	semibold_font := #load("fonts/Inter-SemiBold.otf")
-	if ui.init(&app.ui, regular_font, semibold_font, ui.DarkTheme) != nil {
+	mono_font := #load("fonts/JetBrainsMono-Medium.ttf")
+	if ui.init(&app.ui, regular_font, semibold_font, mono_font, ui.DarkTheme) != nil {
 		panic("Failed to allocate the UI")
 	}
 	demo_init(&app.demo)
