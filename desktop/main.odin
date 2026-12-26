@@ -138,11 +138,6 @@ main :: proc() {
 	// todo(hector) - make these timings be scope based as well, like niice
 	app_init(&platform.app, folder)
 
-	// Without this SDL reports keys but no text.
-	if !sdl.StartTextInput(platform.gpu_renderer.window) {
-		log_sdl_warn("typing will not work")
-	}
-
 	platform.stats.info.workload = "code editor"
 
 	if !sdl.AddEventWatch(live_resize_watch, &_ctx) {
@@ -338,12 +333,26 @@ update_and_present :: proc(input: ^App_Input) -> (wake_after: Maybe(f64), presen
 		window_size, window_scale := renderer_window_size()
 		frame = app_update_and_render(&platform.app, input, dt, window_size, window_scale)
 	}
+	set_text_input(platform.app.ui.next_focus != 0)
 	if frame.cursor != platform.cursor {
 		platform.cursor = frame.cursor
 		_ = sdl.SetCursor(platform.cursors[frame.cursor])
 	}
 	presented = renderer_present_frame(frame)
 	return frame.wake_after, presented
+}
+
+// SDL only reports typed text while this is on, and then an input method can take the keys for
+// itself. So it is off while no widget has the keyboard and keys are only shortcuts.
+set_text_input :: proc(on: bool) {
+	window := platform.gpu_renderer.window
+	if on == sdl.TextInputActive(window) {
+		return
+	}
+	ok := sdl.StartTextInput(window) if on else sdl.StopTextInput(window)
+	if !ok {
+		log_sdl_warn("failed to turn text input on or off")
+	}
 }
 
 // Blocks until an event is queued or wake_after seconds pass; nil waits for an event
