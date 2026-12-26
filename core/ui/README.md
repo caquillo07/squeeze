@@ -14,7 +14,9 @@ app code ──► components ──► draw_* and interact ──► ui.Frame �
 | `draw.odin` | `Rect_Instance`, the one struct that draws everything |
 | `text.odin` | Text styles, glyph baking, `draw_text` |
 | `ui.odin` | `begin`, `end`, `interact`, `animate` |
-| `components.odin` | Button, toggle, slider, splitter, scroll |
+| `components.odin` | Button, toggle, slider, splitter |
+| `scroll.odin` | Scrolling content, and its scroll bar |
+| `panels.odin` | Side panels that open, close and resize, and their buttons |
 | `theme.odin` | Colors |
 
 The SDL GPU backend is `desktop/ui_renderer.odin`. The example is the player screen: start
@@ -62,6 +64,28 @@ settings_screen :: proc(c: ^ui.Context, app: ^App) {
 }
 ```
 
+## Drawing a graph
+
+There is no graph component. Turn each value into a place on the screen and draw there:
+
+```odin
+line_graph :: proc(c: ^ui.Context, plot: ui.Rect, values: []f32, low, high: f32) {
+	size := ui.rect_size(plot)
+	previous: ui.Vec2
+	for value, i in values {
+		x := plot.min.x + size.x * f32(i) / f32(len(values) - 1)
+		y := plot.max.y - size.y * (value - low) / (high - low) // y points down
+		if i > 0 {
+			ui.draw_line(c, previous, {x, y}, c.theme.accent, 2)
+		}
+		previous = {x, y}
+	}
+}
+```
+
+`demo.odin` on the `ui_library` branch also has bars, and a graph that shows the value under
+the pointer.
+
 ## Things to know
 
 - **Ids** name a widget across frames. Two widgets with the same id share hover, drags and
@@ -86,6 +110,5 @@ and draw `count` instances from `first`, four vertices each. The two shaders in
 
 ## Not here
 
-Content-sized layout, text input, scroll bars that can be dragged, keyboard focus, text shaping and kerning,
-characters outside the list in `text.odin`, blur, and accessibility. Each waits for a screen
-that needs it.
+Content-sized layout, text input, keyboard focus, text shaping and kerning, characters
+outside the list in `text.odin`, blur, and accessibility. Each waits for a screen that needs it.

@@ -40,9 +40,9 @@ Player :: struct {
 
 	// Screen
 	selected:         int, // frame pinned in the inspector, -1 for none
-	inspector:        Panel,
-	scopes_panel:     Panel,
-	timeline:         Panel,
+	inspector:        ui.Panel,
+	scopes_panel:     ui.Panel,
+	timeline:         ui.Panel,
 	view_start:       f64, // seconds at the left edge of the timeline
 	view_seconds:     f64, // seconds the timeline shows
 	view_position:    f64, // the position the timeline last made room for
@@ -56,12 +56,6 @@ Player_State :: enum {
 	Loading,
 	Ready,
 	Failed,
-}
-
-Panel :: struct {
-	size:   f32, // width or height when open
-	open:   bool,
-	scroll: ui.Scroll,
 }
 
 // A paused audio device still asks for silence about 50 times a second. Opening one takes

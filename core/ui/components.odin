@@ -105,39 +105,3 @@ splitter :: proc(c: ^Context, id: Id, r: Rect, side: Side, size: ^f32, low, high
 	highlight := animate(c, id, 1 if s.hovered || s.held else 0)
 	draw_rect(c, r, color_mix(c.theme.separator, c.theme.accent, highlight))
 }
-
-Scroll :: struct {
-	offset:         f32, // how far down the view is
-	content_height: f32, // measured last frame
-}
-
-// Shows content that may be taller than view. Cut the content from the returned rect, then
-// pass what is left of it to end_scroll, which is how the height gets measured. The
-// returned rect is padding narrower on both sides, which leaves room for the scroll bar.
-begin_scroll :: proc(c: ^Context, view: Rect, padding: f32, s: ^Scroll) -> Rect {
-	Unbounded :: 100_000
-	overflow := max(s.content_height - rect_size(view).y, 0)
-	if rect_contains(view, c.input.mouse) {
-		s.offset -= c.input.scroll.y * 24
-	}
-	s.offset = clamp(s.offset, 0, overflow)
-	push_clip(c, view)
-	top := view.min.y - math.round(s.offset)
-	return {{view.min.x + padding, top}, {view.max.x - padding, top + Unbounded}}
-}
-
-end_scroll :: proc(c: ^Context, view: Rect, s: ^Scroll, rest: Rect) {
-	pop_clip(c)
-	height := rest.min.y - (view.min.y - math.round(s.offset))
-	if height != s.content_height {
-		s.content_height = height
-		request_frame(c)
-	}
-	view_height := rect_size(view).y
-	if height > view_height {
-		// Only a hint of where the view is; it can't be dragged.
-		bar_height := view_height * view_height / height
-		y := view.min.y + s.offset / height * view_height
-		draw_rect(c, {{view.max.x - 6, y}, {view.max.x - 3, y + bar_height}}, c.theme.control, 1.5)
-	}
-}
