@@ -60,6 +60,7 @@ in `demo.odin`, but nothing calls it.
 | `editor_document.odin` | The text of a file: storage, edits, undo, caret. No drawing |
 | `editor_view.odin` | Draws a document and turns input into edits |
 | `editor_syntax.odin` | Colors for Odin |
+| `editor_vim.odin`, `editor_vim_motions.odin` | [Vim's keys](vim_bindings.md), off by default |
 | `editor_symbols.odin` | Go to symbol and go to definition, on top of [`core/index`](code_index.md) |
 | `gpu_renderer.odin`, `ui_renderer.odin` | Device and swapchain; drawing a `ui.Frame` |
 

@@ -102,16 +102,28 @@ ui_key :: proc(keycode: sdl.Keycode) -> (key: ui.Key, ok: bool) {
 		return .B, true
 	case sdl.K_C:
 		return .C, true
+	case sdl.K_D:
+		return .D, true
+	case sdl.K_F:
+		return .F, true
 	case sdl.K_O:
 		return .O, true
+	case sdl.K_R:
+		return .R, true
+	case sdl.K_U:
+		return .U, true
 	case sdl.K_V:
 		return .V, true
+	case sdl.K_W:
+		return .W, true
 	case sdl.K_X:
 		return .X, true
 	case sdl.K_Y:
 		return .Y, true
 	case sdl.K_Z:
 		return .Z, true
+	case sdl.K_LEFTBRACKET:
+		return .Left_Bracket, true
 	}
 	return .Character, false
 }
@@ -120,6 +132,9 @@ ui_modifiers :: proc(mod: sdl.Keymod) -> bit_set[ui.Key_Modifier] {
 	modifiers: bit_set[ui.Key_Modifier]
 	if mod & sdl.KMOD_SHIFT != {} {
 		modifiers += {.Shift}
+	}
+	if mod & sdl.KMOD_CTRL != {} {
+		modifiers += {.Control}
 	}
 	when ODIN_OS == .Darwin {
 		if mod & sdl.KMOD_GUI != {} {
