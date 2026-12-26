@@ -51,7 +51,7 @@ Input :: struct {
 	mouse:         Vec2, // logical units; far outside the window when the mouse left it
 	mouse_down:    bool, // held now
 	mouse_pressed: bool, // went down since the last frame, even if it is up again
-	scroll:        Vec2, // x: positive moves right. y: positive is away from the user
+	scroll:        Vec2, // x: positive moves the view right. y: positive moves it up
 }
 
 Cursor :: enum {
