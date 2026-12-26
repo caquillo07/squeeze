@@ -24,7 +24,7 @@ App_State :: struct {
 	// debug
 	debug_mode: bool,
 	ui:         ui.Context,
-	demo:       Demo,
+	editor:     Editor,
 }
 
 App_Input :: struct {
@@ -49,14 +49,17 @@ App_Input :: struct {
 	time:                 f64,
 }
 
-app_init :: proc(app: ^App_State) {
+// folder is what the editor shows: an absolute path.
+app_init :: proc(app: ^App_State, folder: string) {
 	regular_font := #load("fonts/Inter-Regular.otf")
 	semibold_font := #load("fonts/Inter-SemiBold.otf")
 	mono_font := #load("fonts/JetBrainsMono-Medium.ttf")
-	if ui.init(&app.ui, regular_font, semibold_font, mono_font, ui.DarkTheme) != nil {
+	ui.style_fonts[.Body].size = 13
+	ui.style_fonts[.Strong].size = 13
+	if ui.init(&app.ui, regular_font, semibold_font, mono_font, EditorTheme) != nil {
 		panic("Failed to allocate the UI")
 	}
-	demo_init(&app.demo)
+	editor_init(&app.editor, folder)
 }
 
 // Advances the app and builds its screen. The frame's wake_after says when to call this
@@ -78,9 +81,9 @@ app_update_and_render :: proc(
 		window_focused     = app_input.window_focused,
 		scroll             = {app_input.mouse_pan_delta, app_input.mouse_scroll_delta},
 		time               = app_input.time,
-		scroll_bars_always = system_always_shows_scroll_bars() || app.demo.scroll_bars_always,
+		scroll_bars_always = system_always_shows_scroll_bars(),
 	}
 	ui.begin(&app.ui, ui_input, window_size, window_scale, dt)
-	demo_screen(&app.ui, &app.demo)
+	editor_screen(&app.ui, &app.editor)
 	return ui.end(&app.ui)
 }

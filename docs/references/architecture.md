@@ -47,14 +47,19 @@ opening media and decoding frames are not implemented yet.
 ## Desktop
 
 The desktop app is Odin + SDL3. SDL owns windowing, input, and presentation.
-The app draws its screen with [`core/ui`](../../core/ui/README.md) and SDL GPU. For now that
-screen is a demo of what the library can do.
+The app draws its screen with [`core/ui`](../../core/ui/README.md) and SDL GPU. On this branch
+that screen is a code editor, an experiment with the library. The library's own demo is still
+in `demo.odin`, but nothing calls it.
 
 | File | Role |
 |---|---|
 | `main.odin` | Loop, events, `update_and_present` |
 | `app.odin` | Turns input into one `ui.Frame` |
-| `demo.odin` | The screen |
+| `editor.odin`, `editor_icons.odin` | The screen around the two parts below, mostly made up |
+| `editor_tree.odin` | The file tree |
+| `editor_document.odin` | The text of a file: storage, edits, undo, caret. No drawing |
+| `editor_view.odin` | Draws a document and turns input into edits |
+| `editor_syntax.odin` | Colors for Odin |
 | `gpu_renderer.odin`, `ui_renderer.odin` | Device and swapchain; drawing a `ui.Frame` |
 
 The loop is event driven: it sleeps in SDL until there is input or a deadline, and draws

@@ -8,6 +8,7 @@ import "core:log"
 import "core:math"
 import "core:mem"
 import vmem "core:mem/virtual"
+import "core:os"
 import sdl "ext:odin-sdl3"
 
 WindowAppName :: "vdbg"
@@ -54,6 +55,13 @@ main :: proc() {
 		// arena.
 	}
 	vd_hello()
+
+	// The first argument is the folder to show; without one it is the current folder.
+	folder, folder_error := os.get_absolute_path(os.args[1] if len(os.args) > 1 else ".", context.allocator)
+	if folder_error != nil || !os.is_directory(folder) {
+		fmt.eprintfln("Can't open folder: %s", os.args[1:])
+		os.exit(1)
+	}
 
 	platform.clock_freq = f64(sdl.GetPerformanceFrequency())
 
@@ -128,14 +136,14 @@ main :: proc() {
 
 	// Main loop and Frame timing
 	// todo(hector) - make these timings be scope based as well, like niice
-	app_init(&platform.app)
+	app_init(&platform.app, folder)
 
 	// Without this SDL reports keys but no text.
 	if !sdl.StartTextInput(platform.gpu_renderer.window) {
 		log_sdl_warn("typing will not work")
 	}
 
-	platform.stats.info.workload = "UI library demo"
+	platform.stats.info.workload = "code editor"
 
 	if !sdl.AddEventWatch(live_resize_watch, &_ctx) {
 		log_sdl_warn("the window will not redraw during a live resize")
