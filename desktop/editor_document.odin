@@ -38,15 +38,25 @@ Document :: struct {
 	caret:       int,
 	anchor:      int, // the end that stays
 	goal_column: int, // where up and down try to stay; -1 is the caret's own column
+	selecting:   Selecting,
 
 	// Undo. Edits before edits_done are in the text, the ones after it can be redone.
 	edits:       [dynamic]Edit,
 	edits_done:  int,
 	edit_text:   [dynamic]u8, // what the edits took out and put in
 	last_edit:   Edit_Kind, // None after anything else happened
+	undo_from:   int, // edits from here on are undone together; -1 when nothing groups them
 
 	// How it was left on screen. See editor_view.odin.
 	view:        Document_View,
+}
+
+// What the caret and the anchor select. Only Vim's visual modes use the last two, see
+// editor_vim.odin.
+Selecting :: enum {
+	Between, // what is between them
+	Characters, // and also the character that the later one is on
+	Lines, // the whole lines they are on
 }
 
 Line :: struct {
@@ -111,6 +121,7 @@ document_new :: proc(path: string) -> ^Document {
 	d.name = d.path[strings.last_index_byte(d.path, '/') + 1:]
 	d.is_odin = strings.has_suffix(d.name, ".odin")
 	d.goal_column = -1
+	d.undo_from = -1
 	d.text = make([dynamic]u8, allocator)
 	d.lines = make([dynamic]Line, allocator)
 	d.edits = make([dynamic]Edit, allocator)
@@ -172,6 +183,10 @@ document_replace :: proc(d: ^Document, low, high: int, text: string, kind: Edit_
 	if joined && kind == .Typing {
 		after_space := low > 0 && is_space(d.text[low - 1])
 		joined = !after_space || is_space(text[0])
+	}
+	if d.undo_from >= 0 {
+		d.undo_from = min(d.undo_from, d.edits_done) // an undo can have gone back past it
+		joined = d.edits_done > d.undo_from
 	}
 	edit := Edit {
 		at       = low,
@@ -296,6 +311,14 @@ document_line_end :: proc(d: ^Document, line: int) -> int {
 	return len(d.text)
 }
 
+// Where the line after it starts, or the end of the text.
+document_next_line_start :: proc(d: ^Document, line: int) -> int {
+	if line + 1 < len(d.lines) {
+		return d.lines[line + 1].start
+	}
+	return len(d.text)
+}
+
 document_line_text :: proc(d: ^Document, line: int) -> string {
 	return string(d.text[d.lines[line].start:document_line_end(d, line)])
 }
@@ -344,7 +367,6 @@ is_space :: proc(character: u8) -> bool {
 	return character == ' ' || character == '\t' || character == '\n'
 }
 
-@(private = "file")
 Character_Class :: enum {
 	Space,
 	Word,
@@ -368,7 +390,6 @@ class_before :: proc(d: ^Document, at: int) -> Character_Class {
 	return character_class(character)
 }
 
-@(private = "file")
 class_after :: proc(d: ^Document, at: int) -> Character_Class {
 	character, _ := utf8.decode_rune(d.text[at:])
 	return character_class(character)
@@ -407,7 +428,16 @@ document_word_after :: proc(d: ^Document, from: int) -> int {
 // ── Caret and selection ─────────────────────
 
 document_selection :: proc(d: ^Document) -> (low, high: int) {
-	return min(d.caret, d.anchor), max(d.caret, d.anchor)
+	low, high = min(d.caret, d.anchor), max(d.caret, d.anchor)
+	switch d.selecting {
+	case .Between:
+	case .Characters:
+		high = document_after(d, high)
+	case .Lines:
+		low = d.lines[document_line_at(d, low)].start
+		high = document_next_line_start(d, document_line_at(d, high))
+	}
+	return low, high
 }
 
 document_selected_text :: proc(d: ^Document) -> string {
@@ -419,6 +449,7 @@ document_move :: proc(d: ^Document, to: int, select: bool) {
 	d.caret = to
 	if !select {
 		d.anchor = to
+		d.selecting = .Between
 	}
 	d.goal_column = -1
 	d.last_edit = .None
@@ -465,8 +496,7 @@ document_select_word :: proc(d: ^Document, at: int) {
 document_select_line :: proc(d: ^Document, at: int) {
 	line := document_line_at(d, at)
 	document_move(d, d.lines[line].start, false)
-	next := d.lines[line + 1].start if line + 1 < len(d.lines) else len(d.text)
-	document_move(d, next, true)
+	document_move(d, document_next_line_start(d, line), true)
 }
 
 // ── Keys ────────────────────────────────────
@@ -553,7 +583,10 @@ document_key :: proc(d: ^Document, press: ui.Key_Press, page: int) -> bool {
 	case .Tab:
 		first, last := document_line_at(d, low), document_line_at(d, high)
 		if select || first != last {
-			document_indent(d, outdent = select)
+			if last > first && high == d.lines[last].start {
+				last -= 1 // selected up to this line, but nothing on it
+			}
+			document_indent(d, first, last, outdent = select)
 		} else {
 			document_insert(d, "\t", .Typing)
 		}
@@ -597,14 +630,8 @@ document_new_line :: proc(d: ^Document) {
 	document_insert(d, text, .Typing)
 }
 
-// Adds or removes one tab in front of every line of the selection, as a single edit.
-@(private = "file")
-document_indent :: proc(d: ^Document, outdent: bool) {
-	low, high := document_selection(d)
-	first, last := document_line_at(d, low), document_line_at(d, high)
-	if last > first && high == d.lines[last].start {
-		last -= 1 // selected up to this line, but nothing on it
-	}
+// Adds or removes one tab in front of every line, as a single edit, and selects them.
+document_indent :: proc(d: ^Document, first, last: int, outdent: bool) {
 	start, end := d.lines[first].start, document_line_end(d, last)
 
 	builder := strings.builder_make(context.temp_allocator)

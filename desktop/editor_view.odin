@@ -57,7 +57,7 @@ Document_View :: struct {
 }
 
 // Returns true when a click asked for the definition of the name it put the caret on.
-document_view :: proc(c: ^ui.Context, d: ^Document, area: ui.Rect) -> (wants_definition: bool) {
+document_view :: proc(c: ^ui.Context, d: ^Document, vim: ^Vim, area: ui.Rect) -> (wants_definition: bool) {
 	id := ui.id(EditorText)
 	character_width := ui.text_width(c, .Code, "0")
 	digits := max(math.count_digits_of_base(len(d.lines), 10), 2)
@@ -70,9 +70,13 @@ document_view :: proc(c: ^ui.Context, d: ^Document, area: ui.Rect) -> (wants_def
 	view_size := ui.rect_size(text_area)
 	lines_per_page := max(int(view_size.y / LineHeight) - 1, 1)
 	for press in ui.focused_keys(c, id) {
-		if document_clipboard_key(d, press) || document_key(d, press, lines_per_page) {
+		is_done := vim_key(vim, d, press, lines_per_page)
+		if is_done || document_clipboard_key(d, press) || document_key(d, press, lines_per_page) {
 			view.caret_moved_at = c.input.time
 			document_scroll_to_caret(d, view_size, character_width)
+		}
+		if is_done {
+			ui.request_frame(c) // the status bar was drawn before, and Vim's caret doesn't blink
 		}
 	}
 	if ui.rect_contains(area, c.input.mouse) && c.input.scroll.x != 0 {
@@ -94,6 +98,11 @@ document_view :: proc(c: ^ui.Context, d: ^Document, area: ui.Rect) -> (wants_def
 	}
 	content := ui.begin_scroll(c, area, 0, &view.scroll)
 	wants_definition = document_mouse(c, d, text_area, content.min.y, text_left, character_width)
+	wants_definition ||= vim.wants_definition
+	vim.wants_definition = false
+	if !c.input.mouse_down {
+		vim_settle(vim, d)
+	}
 
 	ui.draw_rect(c, area, editor_colors.background)
 	first := int((area.min.y - content.min.y) / LineHeight)
@@ -126,7 +135,12 @@ document_view :: proc(c: ^ui.Context, d: ^Document, area: ui.Rect) -> (wants_def
 		view.widest_line = max(view.widest_line, width)
 	}
 	if c.focus == id && c.input.window_focused {
-		draw_caret(c, d, {left, content.min.y + f32(caret_line * LineHeight)}, character_width)
+		origin := ui.Vec2{left, content.min.y + f32(caret_line * LineHeight)}
+		if vim.is_on && !vim.is_inserting {
+			draw_block_caret(c, d, origin, character_width)
+		} else {
+			draw_caret(c, d, origin, character_width)
+		}
 	}
 	ui.pop_clip(c)
 
@@ -300,6 +314,19 @@ draw_code_line :: proc(
 		at = end
 	}
 	return f32(column) * character_width
+}
+
+// It covers a character, and doesn't blink.
+@(private = "file")
+draw_block_caret :: proc(c: ^ui.Context, d: ^Document, line_origin: ui.Vec2, character_width: f32) {
+	x := line_origin.x + f32(vim_column(d, d.caret)) * character_width
+	cell := ui.Rect{{x, line_origin.y}, {x + character_width, line_origin.y + LineHeight}}
+	ui.draw_rect(c, cell, editor_colors.caret)
+	if d.caret < len(d.text) && !is_space(d.text[d.caret]) {
+		character, _ := utf8.decode_rune(d.text[d.caret:])
+		encoded, size := utf8.encode_rune(character)
+		ui.draw_text(c, cell, .Code, editor_colors.background, string(encoded[:size]))
+	}
 }
 
 @(private = "file")

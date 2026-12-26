@@ -16,6 +16,7 @@ Editor :: struct {
 	document:   ^Document, // on screen; nil before the first file
 	changed:    [dynamic]^Document, // left with edits in them; they come back when opened again
 	symbols:    Symbols, // see editor_symbols.odin
+	vim:        Vim, // see editor_vim.odin
 }
 
 EditorTheme :: ui.Theme {
@@ -55,6 +56,7 @@ editor_open_file :: proc(e: ^Editor, path: string) {
 		if e.document.path == path {
 			return
 		}
+		vim_reset(&e.vim, e.document)
 		if document_is_changed(e.document) {
 			symbols_index_document(&e.symbols, e.document)
 			append(&e.changed, e.document)
@@ -157,6 +159,7 @@ editor_text_panel :: proc(c: ^ui.Context, e: ^Editor, area: ui.Rect) {
 	}
 	if editor_tab(c, d, header) {
 		// Closing the tab forgets the edits.
+		vim_reset(&e.vim, d)
 		symbols_forget_document(&e.symbols, d)
 		document_close(d)
 		e.document = nil
@@ -170,7 +173,7 @@ editor_text_panel :: proc(c: ^ui.Context, e: ^Editor, area: ui.Rect) {
 	}
 	// Short of the bottom, so a full row of color doesn't cover the round corners.
 	ui.cut_bottom(&rest, 4)
-	if document_view(c, d, rest) {
+	if document_view(c, d, &e.vim, rest) {
 		editor_go_to_definition(c, e)
 	}
 	draw_icon(c, .Check, {rest.max.x - 13, rest.min.y + 14}, {89, 158, 94, 255})
@@ -325,8 +328,9 @@ editor_right_icons :: proc(c: ^ui.Context, area: ui.Rect) {
 	icon_button(c, "tasks", .Checklist, ui.cut_top(&strip, RowHeight))
 }
 
-// The breadcrumbs, the caret position, the line ending and what Tab inserts are real. So is what
-// comes in place of the blame when a definition isn't found.
+// The breadcrumbs, the caret position, the line ending, what Tab inserts and Vim's mode are real.
+// So is what comes in place of the blame: Vim's half-typed command, or that a definition isn't
+// found.
 @(private = "file")
 editor_status :: proc(c: ^ui.Context, e: ^Editor, area: ui.Rect) {
 	color := c.theme.text_faint
@@ -336,8 +340,7 @@ editor_status :: proc(c: ^ui.Context, e: ^Editor, area: ui.Rect) {
 
 	mode := ui.cut_right(&bar, 86)
 	mode.max.x -= 12
-	ui.draw_rect(c, mode, {101, 113, 74, 255})
-	ui.draw_text(c, mode, .Body, {164, 170, 156, 255}, "INSERT", .Center)
+	editor_vim_mode(c, e, mode)
 	ui.cut_right(&bar, 14)
 	draw_icon(c, .Unlocked, {ui.cut_right(&bar, 14).min.x + 7, middle}, color)
 
@@ -362,7 +365,13 @@ editor_status :: proc(c: ^ui.Context, e: ^Editor, area: ui.Rect) {
 		blame, blame_color = e.symbols.message, c.theme.text
 		ui.request_frame(c, left)
 	}
-	ui.draw_text(c, ui.cut_right(&bar, ui.text_width(c, .Body, blame)), .Body, blame_color, blame)
+	blame_width := ui.text_width(c, .Body, blame)
+	if message := vim_message(&e.vim); message != "" {
+		// Not narrower than what it covers, or the whole bar would jump with every key.
+		blame_width = max(blame_width, ui.text_width(c, .Body, message))
+		blame, blame_color = message, c.theme.text
+	}
+	ui.draw_text(c, ui.cut_right(&bar, blame_width), .Body, blame_color, blame, .Right)
 	ui.cut_right(&bar, 16)
 	ui.draw_text(c, ui.cut_right(&bar, ui.text_width(c, .Body, "up-to-date")), .Body, color, "up-to-date")
 	ui.cut_right(&bar, 24)
@@ -398,4 +407,31 @@ editor_status :: proc(c: ^ui.Context, e: ^Editor, area: ui.Rect) {
 		}
 	}
 	ui.pop_clip(c)
+}
+
+// Shows Vim's mode. A click turns Vim on or off.
+@(private = "file")
+editor_vim_mode :: proc(c: ^ui.Context, e: ^Editor, area: ui.Rect) {
+	v := &e.vim
+	s := ui.interact(c, ui.id("vim_mode"), area)
+	if s.clicked {
+		if v.is_on && e.document != nil {
+			vim_reset(v, e.document)
+		}
+		v.is_on = !v.is_on
+	}
+	background, color := c.theme.control, c.theme.text_dim
+	if v.is_on {
+		background, color = {74, 102, 147, 255}, {214, 222, 236, 255}
+		if v.is_inserting {
+			background, color = {101, 113, 74, 255}, {225, 230, 216, 255}
+		} else if e.document != nil && e.document.selecting != .Between {
+			background, color = {122, 84, 140, 255}, {232, 218, 238, 255}
+		}
+	}
+	if s.hovered {
+		color = ui.White
+	}
+	ui.draw_rect(c, area, background)
+	ui.draw_text(c, area, .Body, color, vim_mode_name(v, e.document), .Center)
 }

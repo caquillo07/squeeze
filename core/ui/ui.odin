@@ -93,20 +93,27 @@ Key :: enum {
 	A,
 	B,
 	C,
+	D,
+	F,
 	O,
+	R,
+	U,
 	V,
+	W,
 	X,
 	Y,
 	Z,
+	Left_Bracket,
 }
 
 // Named by what they do, because that differs per system: Shortcut is Command on a Mac and
 // Control elsewhere. Word, which makes the arrows jump, is Option on a Mac and Control
-// elsewhere.
+// elsewhere. Control is that key itself, on every system.
 Key_Modifier :: enum {
 	Shift,
 	Shortcut,
 	Word,
+	Control,
 }
 
 Cursor :: enum {
