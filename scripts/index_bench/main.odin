@@ -2,7 +2,8 @@
 //
 //	odin run scripts/index_bench -o:speed -- . ~/odin
 //
-// The second folder is where Odin is; without it, it is the one this was compiled with.
+// The second folder is where Odin is; without it, it is the one this was compiled with. A third
+// argument is a file to change and put back, to see what that takes: give it one in a copy.
 package main
 
 import "../../core/index"
@@ -33,6 +34,12 @@ main :: proc() {
 		text, _ := os.read_entire_file(os.args[3], context.allocator)
 		_ = os.write_entire_file(os.args[3], text)
 		measure("one file changed", &it)
+		// A library nothing else here uses, so all of it has to be read.
+		with_import := strings.concatenate({string(text), "\nimport _ \"vendor:raylib\"\n"})
+		_ = os.write_entire_file(os.args[3], with_import)
+		measure("import added", &it)
+		_ = os.write_entire_file(os.args[3], text)
+		measure("import removed", &it)
 	}
 
 	folders, files, project_files, declarations, project_declarations, names, table: int
