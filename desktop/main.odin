@@ -179,13 +179,8 @@ main :: proc() {
 					}
 				}
 			case .MOUSE_WHEEL:
-				// if using natural scrolling, convert back to regular
-				//  todo - not sure if i want this, maybe it can be a setting if
-				//   someone else wants/needs it
-				scroll := event.wheel.y
-				if event.wheel.direction == .FLIPPED do scroll = -scroll
-				platform.app_input.mouse_scroll_delta += scroll
-				// Sideways, follow the system setting: content moves with the fingers.
+				// The system has already applied its natural scrolling setting.
+				platform.app_input.mouse_scroll_delta += event.wheel.y
 				platform.app_input.mouse_pan_delta += event.wheel.x
 
 			case .MOUSE_MOTION:
