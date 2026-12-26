@@ -1,6 +1,7 @@
 package main
 
 import "../core/ui"
+import "core:fmt"
 import "core:math/rand"
 import "core:strings"
 import "core:testing"
@@ -53,7 +54,7 @@ typing_undo_and_redo :: proc(t: ^testing.T) {
 	press(d, .Enter)
 	type(d, "three")
 	testing.expect_value(t, string(d.text[:]), "one two\nthree")
-	testing.expect(t, document_is_changed(d))
+	testing.expect(t, d.is_changed)
 
 	// A word at a time.
 	press(d, .Z, {.Shortcut})
@@ -62,7 +63,7 @@ typing_undo_and_redo :: proc(t: ^testing.T) {
 	testing.expect_value(t, string(d.text[:]), "one ")
 	press(d, .Z, {.Shortcut}, 5)
 	testing.expect_value(t, string(d.text[:]), "")
-	testing.expect(t, !document_is_changed(d))
+	testing.expect(t, !d.is_changed)
 
 	press(d, .Z, {.Shortcut, .Shift}, 9)
 	testing.expect_value(t, string(d.text[:]), "one two\nthree")
@@ -164,10 +165,10 @@ new_lines_and_tabs_indent :: proc(t: ^testing.T) {
 files_that_are_not_plain_text :: proc(t: ^testing.T) {
 	crlf := document_with("a\r\nb\r\n")
 	defer document_close(crlf)
-	testing.expect(t, crlf.is_crlf)
+	testing.expect(t, crlf.disk.is_crlf)
 	testing.expect_value(t, string(crlf.text[:]), "a\nb\n")
 	testing.expect_value(t, len(crlf.lines), 3)
-	testing.expect(t, !document_is_changed(crlf))
+	testing.expect(t, !crlf.is_changed)
 
 	binary := document_with("\x7fELF\x00\x01")
 	defer document_close(binary)
@@ -210,7 +211,7 @@ random_edits_keep_the_lines_right :: proc(t: ^testing.T) {
 		document_redo(d)
 	}
 	last := strings.clone(string(d.text[:]), context.temp_allocator)
-	for document_is_changed(d) {
+	for d.is_changed {
 		document_undo(d)
 	}
 	testing.expect_value(t, string(d.text[:]), Start)
@@ -251,4 +252,107 @@ odin_gets_the_right_colors :: proc(t: ^testing.T) {
 	expect_kind(t, "a /* b */ c", "/* b */", .Comment)
 	expect_kind(t, "\"never closed\\", "\"never closed\\", .String)
 	expect_kind(t, "len(#directory)", "#directory", .Directive)
+}
+
+@(test)
+outside_changes_leave_the_caret_and_undo_alone :: proc(t: ^testing.T) {
+	d := document_with("one\ntwo\nthree\n")
+	defer document_close(d)
+
+	// Typed in the middle of a word, with lines coming and going around it.
+	document_move(d, 5, false)
+	type(d, "XY")
+	document_take_changes(d, {{0, 0, "zero\n"}, {10, 16, ""}})
+	testing.expect_value(t, string(d.text[:]), "zero\none\ntXYwo\n")
+	testing.expect_value(t, d.caret, 12)
+	type(d, "Z") // still the same word
+	document_undo(d)
+	testing.expect_value(t, string(d.text[:]), "zero\none\ntwo\n")
+	testing.expect_value(t, d.caret, 10)
+
+	// What can be redone moves along too.
+	document_take_changes(d, {{0, 5, ""}})
+	document_redo(d)
+	testing.expect_value(t, string(d.text[:]), "one\ntXYZwo\n")
+	document_undo(d)
+
+	// Over something that was typed: undo goes back one change at a time.
+	type(d, "XY")
+	document_take_changes(d, {{4, 9, "written over"}})
+	testing.expect_value(t, string(d.text[:]), "one\nwritten over\n")
+	document_undo(d)
+	testing.expect_value(t, string(d.text[:]), "one\ntXYwo\n")
+	document_undo(d)
+	testing.expect_value(t, string(d.text[:]), "one\ntwo\n")
+	document_redo(d)
+	document_redo(d)
+	testing.expect_value(t, string(d.text[:]), "one\nwritten over\n")
+}
+
+@(test)
+outside_changes_at_random :: proc(t: ^testing.T) {
+	for _ in 0 ..< 200 {
+		d := document_with("one\ntwo\nthree\nfour\nfive\nsix\n")
+		defer document_close(d)
+		count := 0
+		// Every letter that somebody writes is a new one.
+		written: [dynamic]rune // by the other program, which deletes nothing
+		written.allocator = context.temp_allocator
+		for _ in 0 ..< 40 {
+			low := rand.int_max(len(d.text) + 1)
+			high := min(low + rand.int_max(6), len(d.text))
+			for at in ([?]^int{&low, &high}) {
+				for at^ < len(d.text) && d.text[at^] & 0xC0 == 0x80 {
+					at^ -= 1 // to the start of a letter
+				}
+			}
+			count += 1
+			switch rand.int_max(6) {
+			case 0, 1:
+				document_move(d, low, false)
+				type(d, fmt.tprintf("%r", 'А' + rune(count)))
+			case 2:
+				document_replace(d, low, high, "", .Other)
+			case 3:
+				document_undo(d)
+			case 4:
+				document_redo(d)
+			case 5:
+				letter := '一' + rune(count)
+				document_take_changes(d, {{low, low, fmt.tprintf("%r", letter)}, {high, high, "\n"}})
+				append(&written, letter)
+			}
+			if !expect_lines_are_right(t, d) {
+				return
+			}
+			testing.expect(t, d.caret <= len(d.text) && d.anchor <= len(d.text))
+		}
+
+		for d.edits_done < len(d.edits) {
+			document_redo(d)
+		}
+		last := strings.clone(string(d.text[:]), context.temp_allocator)
+		has_outside := false
+		for edit in d.edits {
+			has_outside ||= edit.outside
+		}
+		for d.edits_done > 0 {
+			document_undo(d)
+		}
+		first := string(d.text[:])
+		for count in 0 ..= 40 {
+			testing.expectf(t, !strings.contains_rune(first, 'А' + rune(count)), "%q", first)
+		}
+		if !has_outside {
+			// All that the user did is gone, and nothing that the other program did.
+			for letter in written {
+				testing.expectf(t, strings.contains_rune(first, letter), "%r is gone from %q", letter, first)
+			}
+		}
+		for d.edits_done < len(d.edits) {
+			document_redo(d)
+		}
+		testing.expect_value(t, string(d.text[:]), last)
+		expect_lines_are_right(t, d)
+	}
 }

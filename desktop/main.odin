@@ -185,7 +185,9 @@ main :: proc() {
 		for !saw_button && sdl.PollEvent(&event) {
 			#partial switch event.type {
 			case .QUIT:
-				app_running = false
+				if app_can_quit(&platform.app, elapsed(platform.started_at)) {
+					app_running = false
+				}
 			case .WINDOW_FOCUS_LOST:
 				// todo
 				log.infof("window has lost focus")

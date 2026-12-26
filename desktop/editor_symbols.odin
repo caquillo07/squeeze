@@ -13,7 +13,6 @@ import "core:strings"
 
 Symbols :: struct {
 	code_index:    index.Index,
-	was_focused:   bool, // the window
 	panel:         Symbols_Panel,
 	query:         ui.Text_Field,
 	name:          string, // in Pick: what the places are for
@@ -24,11 +23,6 @@ Symbols :: struct {
 	selected:      int,
 	scroll:        ui.Scroll,
 	show_selected: bool, // scroll to it on the next frame
-
-	// Said in the status bar, when there is nowhere to go.
-	message:       string,
-	message_arena: vmem.Arena,
-	message_until: f64, // Input.time
 }
 
 Symbols_Panel :: enum {
@@ -65,14 +59,6 @@ symbols_forget_document :: proc(s: ^Symbols, d: ^Document) {
 
 // Call it first thing in a frame: it takes the keys that work everywhere.
 symbols_update :: proc(c: ^ui.Context, e: ^Editor) {
-	s := &e.symbols
-	// Files change on disk while the user is somewhere else. So look when they come back, and
-	// never in between.
-	if c.input.window_focused && !s.was_focused {
-		index.refresh(&s.code_index)
-	}
-	s.was_focused = c.input.window_focused
-
 	for press in c.input.keys {
 		if .Shortcut not_in press.modifiers {
 			continue
@@ -111,11 +97,15 @@ editor_go_to_definition :: proc(c: ^ui.Context, e: ^Editor) {
 	switch len(found.places) {
 	case 0:
 		if found.is_field {
-			symbols_say(c, s, fmt.tprintf("Can't tell what %s belongs to", found.name))
+			editor_say(e, c.input.time, fmt.tprintf("Can't tell what %s belongs to", found.name))
 		} else if index.status(&s.code_index).is_working {
-			symbols_say(c, s, "Still reading files, try again in a moment")
+			editor_say(e, c.input.time, "Still reading files, try again in a moment")
 		} else if found.name != "" {
-			symbols_say(c, s, fmt.tprintf("%s is not declared in this package or in Odin itself", found.name))
+			editor_say(
+				e,
+				c.input.time,
+				fmt.tprintf("%s is not declared in this package or in Odin itself", found.name),
+			)
 		}
 	case 1:
 		editor_go_to(c, e, found.places[0])
@@ -134,7 +124,7 @@ editor_go_to_definition :: proc(c: ^ui.Context, e: ^Editor) {
 editor_go_to :: proc(c: ^ui.Context, e: ^Editor, place: index.Place) {
 	path := strings.concatenate({place.folder, "/", place.file}, context.temp_allocator)
 	editor_open_file(e, path)
-	e.symbols.message_until = 0
+	e.message_until = 0
 	ui.take_focus(c, ui.id(EditorText))
 	ui.request_frame(c)
 
@@ -169,14 +159,6 @@ find_word :: proc(text, name: string) -> int {
 		}
 		from = end
 	}
-}
-
-@(private = "file")
-symbols_say :: proc(c: ^ui.Context, s: ^Symbols, message: string) {
-	MessageSeconds :: 5
-	vmem.arena_free_all(&s.message_arena)
-	s.message = strings.clone(message, vmem.arena_allocator(&s.message_arena))
-	s.message_until = c.input.time + MessageSeconds
 }
 
 // ── The panel ───────────────────────────────

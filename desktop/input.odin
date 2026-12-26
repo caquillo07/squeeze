@@ -110,6 +110,8 @@ ui_key :: proc(keycode: sdl.Keycode) -> (key: ui.Key, ok: bool) {
 		return .O, true
 	case sdl.K_R:
 		return .R, true
+	case sdl.K_S:
+		return .S, true
 	case sdl.K_U:
 		return .U, true
 	case sdl.K_V:

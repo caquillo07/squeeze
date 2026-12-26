@@ -115,8 +115,9 @@ name_is_before :: proc(a, b: string) -> bool {
 	return a < b
 }
 
-// Returns the path of a file that was clicked, or "".
-tree_view :: proc(c: ^ui.Context, tree: ^Tree, area: ui.Rect) -> (clicked_file: string) {
+// Returns the path of a file that was clicked, or "". The documents are for marking the files
+// that are not saved.
+tree_view :: proc(c: ^ui.Context, tree: ^Tree, area: ui.Rect, documents: []^Document) -> (clicked_file: string) {
 	Text :: ui.Color{209, 211, 217, 255}
 	Selected :: ui.Color{51, 53, 58, 255}
 	SelectedUnfocused :: ui.Color{43, 45, 49, 255}
@@ -178,7 +179,13 @@ tree_view :: proc(c: ^ui.Context, tree: ^Tree, area: ui.Rect) -> (clicked_file: 
 		} else {
 			draw_file_icon(c, entry.name, {left + 41, middle})
 		}
-		ui.draw_text(c, {{left + 52, top}, line.max}, .Body, Text, entry.name)
+		color := Text
+		for d in documents {
+			if d.path == entry.path && document_is_unsaved(d) {
+				color = UnsavedColor
+			}
+		}
+		ui.draw_text(c, {{left + 52, top}, line.max}, .Body, color, entry.name)
 	}
 	content.min.y += height
 	ui.end_scroll(c, area, &tree.scroll, content)

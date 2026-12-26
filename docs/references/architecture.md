@@ -59,6 +59,7 @@ in `demo.odin`, but nothing calls it.
 | `editor_tree.odin` | The file tree |
 | `editor_document.odin` | The text of a file: storage, edits, undo, caret. No drawing |
 | `editor_view.odin` | Draws a document and turns input into edits |
+| `editor_files.odin`, `editor_merge.odin`, `editor_disk.odin`, `file_watch.odin` | [Saving, and taking in what other programs write](saving_and_merging.md) |
 | `editor_syntax.odin` | Colors for Odin |
 | `editor_vim.odin`, `editor_vim_motions.odin` | [Vim's keys](vim_bindings.md), off by default |
 | `editor_symbols.odin` | Go to symbol and go to definition, on top of [`core/index`](code_index.md) |

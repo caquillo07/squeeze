@@ -63,6 +63,12 @@ app_init :: proc(app: ^App_State, folder: string) {
 	editor_init(&app.editor, folder)
 }
 
+// The user closed the window, or asked to quit. Returns false when they should see something
+// first. time is Input.time.
+app_can_quit :: proc(app: ^App_State, time: f64) -> bool {
+	return editor_can_quit(&app.editor, time)
+}
+
 app_close :: proc(app: ^App_State) {
 	index.stop(&app.editor.symbols.code_index)
 }

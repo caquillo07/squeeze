@@ -97,6 +97,7 @@ Key :: enum {
 	F,
 	O,
 	R,
+	S,
 	U,
 	V,
 	W,
