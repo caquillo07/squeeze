@@ -24,6 +24,7 @@
 ```
 squeeze/
 ├── core/        — shared C + Odin logic
+│   ├── ui/      — immediate-mode UI library (Odin); see its README
 │   └── vd/      — backend-neutral C library; unity build + owned tests
 ├── desktop/     — Odin + SDL3 desktop app
 ├── ext/         — shared vendored dependencies (SDL3, ffmpeg, etc.)

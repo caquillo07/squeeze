@@ -17,10 +17,22 @@ app code ──► components ──► draw_* and interact ──► ui.Frame �
 | `components.odin` | Button, toggle, slider, splitter, scroll |
 | `theme.odin` | Colors |
 
-The SDL GPU backend is `desktop/ui_renderer.odin`. The example is the player screen: start
-at `desktop/player_screen.odin`, then `inspector.odin`, `scopes.odin` and `timeline.odin`.
+The SDL GPU backend is `desktop/ui_renderer.odin`. The example is `desktop/demo.odin`, one
+screen with every component, text style and color: `just run-desktop`.
 
 `just test-ui` runs the tests, which need no window.
+
+## Try something with it
+
+Branch off `ui_library`, where the app is nothing but the demo:
+
+```sh
+git checkout -b my_experiment ui_library
+```
+
+Write a screen next to `demo.odin` and call it from `app_update_and_render` in
+`desktop/app.odin`, in place of `demo_screen`. Its state goes in `App_State`. Keys come from
+`app_input`; bind new ones in `desktop/input.odin`.
 
 ## One frame
 
@@ -60,6 +72,8 @@ settings_screen :: proc(c: ^ui.Context, app: ^App) {
   drawn. `interact` asks for that extra frame by itself. If something else changes state in
   the middle of a frame, call `request_frame`.
 - **Strings** are read immediately, so `fmt.tprintf` is fine.
+- **Images:** `draw_image` takes a texture made by the backend. The demo has none, so
+  uploading one in `renderer_present_frame` is up to the app.
 - **Limits** are constants (`MaxRects`, `MaxBatches`, `MaxAnimations`, `AtlasSize`) and all
   memory is allocated in `init`. Rects past the limit are dropped and counted in
   `Context.dropped_rects`.

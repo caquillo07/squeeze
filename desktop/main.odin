@@ -124,7 +124,7 @@ main :: proc() {
 	// todo(hector) - make these timings be scope based as well, like niice
 	app_init(&platform.app)
 
-	platform.stats.info.workload = "one button"
+	platform.stats.info.workload = "UI library demo"
 
 	if !sdl.AddEventWatch(live_resize_watch, &_ctx) {
 		log_sdl_warn("the window will not redraw during a live resize")
