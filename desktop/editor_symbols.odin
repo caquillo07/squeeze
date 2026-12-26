@@ -255,11 +255,14 @@ symbols_panel :: proc(c: ^ui.Context, e: ^Editor, area: ui.Rect) {
 		draw_icon(c, .Search, ui.rect_center(ui.cut_left(&field, 18)), c.theme.text_dim)
 		ui.cut_left(&field, 10)
 		changed := ui.text_field(c, id, field, &s.query, "Go to a procedure, type, constant or variable")
-		if changed || status.passes != s.passes {
+		is_new_pass := status.passes != s.passes && chosen < 0 // Enter is about the list on screen
+		if changed || is_new_pass {
 			symbols_search(s)
 			// The panel's size was already decided.
 			ui.request_frame(c)
-			chosen = -1
+			if chosen >= 0 {
+				chosen = s.selected // Enter came right after the last letter
+			}
 		}
 	} else {
 		ui.draw_text(c, field, .Body, c.theme.text, fmt.tprintf("%s is declared in %d places", s.name, s.count))
