@@ -166,8 +166,11 @@ main :: proc() {
 		input := stage_begin(.Input)
 		reset_app_input(&platform.app_input)
 		clear(&platform.keys)
+		// A frame has one mouse position, so it ends at a button. Otherwise a press followed by
+		// a quick move would land where the mouse is now, and not where it was pressed.
+		saw_button := false
 		event: sdl.Event
-		for sdl.PollEvent(&event) {
+		for !saw_button && sdl.PollEvent(&event) {
 			#partial switch event.type {
 			case .QUIT:
 				app_running = false
@@ -219,6 +222,7 @@ main :: proc() {
 				platform.app_input.mouse_position = {event.motion.x, event.motion.y}
 
 			case .MOUSE_BUTTON_DOWN, .MOUSE_BUTTON_UP:
+				saw_button = true
 				is_down := event.type == .MOUSE_BUTTON_DOWN
 				if event.button.button == sdl.BUTTON_LEFT {
 					update_button(&platform.app_input.mouse_left, is_down)
