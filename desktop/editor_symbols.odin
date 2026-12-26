@@ -111,7 +111,7 @@ editor_go_to_definition :: proc(c: ^ui.Context, e: ^Editor) {
 	switch len(found.places) {
 	case 0:
 		if found.is_field {
-			symbols_say(c, s, fmt.tprintf("%s is a field or an enum value, and finding those takes types", found.name))
+			symbols_say(c, s, fmt.tprintf("Can't tell what %s belongs to", found.name))
 		} else if index.status(&s.code_index).is_working {
 			symbols_say(c, s, "Still reading files, try again in a moment")
 		} else if found.name != "" {
