@@ -133,6 +133,7 @@ test_playback_stays_in_sync :: proc(t: ^testing.T) {
 	// Starts the clock without opening a device.
 	has_sound := p.clip.has_sound
 	p.clip.has_sound = false
+	pipeline_set_gain(p.pipeline, 1)
 	pipeline_play(p.pipeline, 0)
 	p.clip.has_sound = has_sound
 
@@ -178,6 +179,40 @@ test_playback_stays_in_sync :: proc(t: ^testing.T) {
 	if p.clip.end - p.clip.start > 3 * p.clip.ticks_per_second {
 		testing.expect(t, later.counters.dropped > status.counters.dropped, "a hidden window doesn't stop decoding")
 	}
+}
+
+// Changing the volume must not click, and must not move the clock.
+@(test)
+test_volume_ramps :: proc(t: ^testing.T) {
+	platform.clock_freq = f64(sdl.GetPerformanceFrequency())
+	p := new(Pipeline)
+	defer free(p)
+	p.sound_count = 2
+	for &chunk, i in p.sound[:2] {
+		chunk.start = i64(480 + i * SoundChunkCapacity) // 10 ms of silence first
+		chunk.count = SoundChunkCapacity
+		slice.fill(chunk.samples[:], Sound_Frame{1, 1})
+	}
+	clip: Clip // no sound, so that no device opens
+	p.clip = &clip
+
+	pipeline_set_gain(p, 1)
+	pipeline_play(p, 0)
+	last: f32 // playback fades in
+	buffer: [480]Sound_Frame
+	for gain in ([?]f32{1, 0, 0.25, 1}) {
+		pipeline_set_gain(p, gain)
+		for _ in 0 ..< 3 { 	// 30 ms
+			pipeline_fill_sound(p, buffer[:], 0)
+			for frame in buffer {
+				testing.expect(t, abs(frame[0] - last) < 0.0011, "the volume moves in small steps")
+				last = frame[0]
+			}
+		}
+		testing.expect(t, abs(last - gain) < 0.0001, "the volume gets there")
+	}
+	testing.expect_value(t, p.sound_next, 12 * len(buffer))
+	testing.expect_value(t, p.counters.silent_frames, 0)
 }
 
 @(test)

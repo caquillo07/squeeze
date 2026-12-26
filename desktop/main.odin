@@ -175,17 +175,15 @@ main :: proc() {
 			case .KEY_DOWN, .KEY_UP:
 				// todo: contexts + raw key array (see input_system_spec.md)
 				is_down := event.type == .KEY_DOWN
-				if !is_down || (is_down && !event.key.repeat) { 	// kind of usesless... but just in case
-					for btn in InputAction {
-						if event.key.scancode == key_bindings[btn] {
-							update_button(&platform.app_input.buttons[btn], is_down)
-						}
+				for btn in InputAction {
+					if event.key.scancode != key_bindings[btn] {
+						continue
 					}
-				} else if event.key.scancode == key_bindings[.StepBackward] {
-					// Holding an arrow keeps stepping: each repeat is one more press.
-					platform.app_input.buttons[.StepBackward].half_transitions += 2
-				} else if event.key.scancode == key_bindings[.StepForward] {
-					platform.app_input.buttons[.StepForward].half_transitions += 2
+					if !event.key.repeat {
+						update_button(&platform.app_input.buttons[btn], is_down)
+					} else if btn in RepeatingActions {
+						platform.app_input.buttons[btn].half_transitions += 2
+					}
 				}
 			case .MOUSE_WHEEL:
 				// if using natural scrolling, convert back to regular

@@ -98,12 +98,17 @@ Pipeline :: struct {
 	sound_count:       int,
 	sound_ended:       bool, // the last sound of the clip is in the ring or played
 	sound_next:        i64, // position of the next sample to hand to the device
+	gain:              f32, // of the last sample handed over; moves to gain_wanted, see VolumeRamp
+	gain_wanted:       f32,
 	clock:             Clock,
 	// What the speakers played last, for the drift. Without sound this never runs.
 	heard:             Clock,
 	counters:          Pipeline_Counters,
 	error:             VD_Error, // the newest one, when counters.errors is not zero
 }
+
+// Seconds from silence to full volume. A gain that jumps is heard as a click.
+VolumeRamp :: 0.02
 
 // Whole-clip totals.
 Pipeline_Counters :: struct {
@@ -209,7 +214,14 @@ pipeline_play :: proc(p: ^Pipeline, seconds: f64) {
 		at       = time_now(),
 	}
 	p.sound_next = i64(seconds * SoundRate)
+	p.gain = 0 // fade in, since this can start in the middle of a loud sound
 	sync.cond_broadcast(&p.changed)
+}
+
+// 0 is silence, 1 leaves the sound as it is. A new pipeline is silent until this is called.
+pipeline_set_gain :: proc(p: ^Pipeline, gain: f32) {
+	sync.mutex_guard(&p.lock)
+	p.gain_wanted = gain
 }
 
 pipeline_pause :: proc(p: ^Pipeline) {
@@ -690,6 +702,16 @@ pipeline_fill_sound :: proc(p: ^Pipeline, out: []Sound_Frame, latency: f64) {
 		p.counters.silent_frames += int(end - filled)
 	}
 	p.sound_next = end
+
+	// Done here and not on the queued sound, so a change is heard with the next buffer.
+	step := f32(1 / (VolumeRamp * SoundRate))
+	for &frame in out {
+		if p.gain == 0 && frame == {} {
+			continue // the fade in waits for the sound to start
+		}
+		p.gain += clamp(p.gain_wanted - p.gain, -step, step)
+		frame *= p.gain
+	}
 
 	// The callback comes at uneven moments, so follow it gently: a jumpy clock makes
 	// frames show too long or too short. A real difference is corrected at once, and so is

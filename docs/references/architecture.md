@@ -83,6 +83,8 @@ demux thread┤
   Pictures that are late are dropped, sound never waits for them.
 - A seek reads from the keyframe before the frame and decodes up to it, so every frame can
   be reached exactly. Stepping back costs that much each time.
+- The volume is applied to the sound as it goes to the device, so a change is heard with the
+  next buffer. It moves over 20 ms, since a jump would click.
 - A paused player lets go of the audio device after two seconds.
 - A hidden window stops drawing, but sound and decoding go on.
 

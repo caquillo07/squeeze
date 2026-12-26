@@ -34,6 +34,10 @@ Player :: struct {
 	picture_overlaid: ^sdl.GPUTexture, // picture_texture with the overlays; what the screen shows
 	waveform_texture: Stream_Texture,
 
+	// Kept from one file to the next
+	volume:           f64, // 0 to 1, where the slider is
+	muted:            bool,
+
 	// Screen
 	selected:         int, // frame pinned in the inspector, -1 for none
 	inspector:        Panel,
@@ -64,9 +68,12 @@ Panel :: struct {
 // long enough to notice, though, so only a pause that lasts gives it back.
 AudioCloseDelay :: 2.0
 
+VolumeStep :: 0.05 // one press of a volume key
+
 player_init :: proc(p: ^Player) {
 	p.selected = -1
 	p.overlays.hud = true
+	p.volume = 1
 	p.inspector = {
 		size = 250,
 		open = true,
@@ -105,6 +112,8 @@ player_close :: proc(p: ^Player) {
 	// Keep how the user set up the screen.
 	p^ = {
 		overlays     = p.overlays,
+		volume       = p.volume,
+		muted        = p.muted,
 		inspector    = p.inspector,
 		scopes_panel = p.scopes_panel,
 		timeline     = p.timeline,
@@ -142,6 +151,17 @@ player_update :: proc(p: ^Player, input: ^App_Input) {
 	}
 	if is_key_pressed(input, .StepForward) {
 		player_step(p, 1)
+	}
+	if p.clip.has_sound {
+		if is_key_pressed(input, .VolumeUp) {
+			player_set_volume(p, p.volume + VolumeStep)
+		}
+		if is_key_pressed(input, .VolumeDown) {
+			player_set_volume(p, p.volume - VolumeStep)
+		}
+		if is_key_pressed(input, .ToggleMute) {
+			player_toggle_mute(p)
+		}
 	}
 	if is_key_pressed(input, .Cancel) {
 		p.selected = -1
@@ -193,6 +213,7 @@ player_finish_loading :: proc(p: ^Player) {
 // Tells the pipeline what the user did, and takes over where it got to.
 player_sync :: proc(p: ^Player) {
 	p.status = pipeline_status(p.pipeline)
+	pipeline_set_gain(p.pipeline, player_gain(p))
 
 	// One seek at a time. While the user drags, positions come in faster than pictures; if
 	// each one started over, none would ever finish and the picture would freeze.
@@ -290,4 +311,28 @@ player_seek :: proc(p: ^Player, seconds: f64) {
 player_scrub :: proc(p: ^Player, seconds: f64) {
 	player_seek(p, seconds)
 	p.scrubbing = true
+}
+
+// Changing the volume also unmutes: whoever does it wants to hear the difference.
+player_set_volume :: proc(p: ^Player, volume: f64) {
+	p.volume = clamp(volume, 0, 1)
+	p.muted = false
+}
+
+player_toggle_mute :: proc(p: ^Player) {
+	if p.volume == 0 {
+		// Turned all the way down, so unmuting alone would do nothing.
+		player_set_volume(p, 0.5)
+		return
+	}
+	p.muted = !p.muted
+}
+
+// Loudness is not linear in the gain. Squared, the middle of the slider sounds about half
+// as loud (-12 dB) instead of nearly the same (-6 dB).
+player_gain :: proc(p: ^Player) -> f32 {
+	if p.muted {
+		return 0
+	}
+	return f32(p.volume * p.volume)
 }

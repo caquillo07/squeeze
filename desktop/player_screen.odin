@@ -263,9 +263,16 @@ transport_draw :: proc(c: ^ui.Context, p: ^Player, area: ui.Rect) {
 	}
 	ui.cut_left(&bar, 10)
 
+	// Between two open panels there may only be room for the seek bar and the mute button.
+	roomy := ui.rect_size(area).x > 520
+	volume_draw(c, p, ui.cut_right(&bar, 112 if roomy else 32))
+	ui.cut_right(&bar, 10)
+
 	duration := clip_duration(p.clip)
 	ui.draw_text(c, ui.cut_left(&bar, 88), .Body, c.theme.text, format_time(clip_frame_time(p.clip, p.frame)))
-	ui.draw_text(c, ui.cut_right(&bar, 88), .Body, c.theme.text_dim, format_time(duration), .Right)
+	if roomy {
+		ui.draw_text(c, ui.cut_right(&bar, 88), .Body, c.theme.text_dim, format_time(duration), .Right)
+	}
 
 	id := ui.id("seek")
 	position := p.position
@@ -280,6 +287,56 @@ Transport_Icon :: enum {
 	Pause,
 	Step_Back,
 	Step_Forward,
+	Speaker_Loud,
+	Speaker_Quiet,
+	Speaker_Off,
+}
+
+volume_draw :: proc(c: ^ui.Context, p: ^Player, area: ui.Rect) {
+	bar := area
+	button := ui.cut_left(&bar, 32)
+	if !p.clip.has_sound {
+		speaker_draw(c, button, c.theme.text_faint, 0)
+		if ui.rect_size(bar).x > 0 {
+			ui.draw_text(c, bar, .Caption, c.theme.text_faint, "No sound")
+		}
+		return
+	}
+
+	volume := 0 if p.muted else p.volume
+	icon := Transport_Icon.Speaker_Loud
+	if volume == 0 {
+		icon = .Speaker_Off
+	} else if volume < 0.5 {
+		icon = .Speaker_Quiet
+	}
+	if transport_button(c, "mute", button, icon) {
+		player_toggle_mute(p)
+	}
+	if ui.rect_size(bar).x == 0 {
+		return
+	}
+	if ui.slider(c, ui.id("volume"), ui.rect_centered(bar, {ui.rect_size(bar).x, 22}), &volume, 0, 1) {
+		player_set_volume(p, volume)
+	}
+}
+
+// waves is how many come out of it, up to 2. Without any it is crossed out.
+speaker_draw :: proc(c: ^ui.Context, r: ui.Rect, color: ui.Color, waves: int) {
+	center := ui.rect_center(r) + {-3, 0}
+	ui.draw_rect(c, {center + {-5, -2.5}, center + {-1, 2.5}}, color, 1)
+	ui.draw_text(c, offset_rect(r, {-3, 0}), .Body, color, "◀", .Center)
+
+	// Each wave is the right side of a ring.
+	for i in 0 ..< waves {
+		radius := 7 + 3.5 * f32(i)
+		ui.push_clip(c, {center + {radius * 0.7, -radius}, center + radius})
+		ui.draw_border(c, {center - radius, center + radius}, color, radius, 1.5)
+		ui.pop_clip(c)
+	}
+	if waves == 0 {
+		ui.draw_line(c, center + {-5, -7}, center + {9, 7}, color, 1.5)
+	}
 }
 
 transport_button :: proc(c: ^ui.Context, name: string, r: ui.Rect, icon: Transport_Icon) -> bool {
@@ -305,6 +362,12 @@ transport_button :: proc(c: ^ui.Context, name: string, r: ui.Rect, icon: Transpo
 	case .Step_Forward:
 		ui.draw_text(c, offset_rect(button_rect, {-2, 0}), .Body, color, "▶", .Center)
 		ui.draw_rect(c, offset_rect(bar, {6, 0}), color, 1)
+	case .Speaker_Loud:
+		speaker_draw(c, button_rect, color, 2)
+	case .Speaker_Quiet:
+		speaker_draw(c, button_rect, color, 1)
+	case .Speaker_Off:
+		speaker_draw(c, button_rect, color, 0)
 	}
 	return s.clicked
 }
