@@ -97,6 +97,11 @@ main :: proc() {
 	_ctx := context
 	sdl.SetLogPriorities(.VERBOSE when ODIN_DEBUG else .INFO)
 	sdl.SetLogOutputFunction(sdl_log_output_proc, &_ctx)
+	// Trackpad scrolling runs on for a moment after the fingers lift, as in other Mac apps. SDL
+	// turns that off unless asked, and only looks at this once, in Init.
+	if !sdl.SetHint(sdl.HINT_MAC_SCROLL_MOMENTUM, "1") {
+		log_sdl_warn("trackpad scrolling will have no momentum")
+	}
 	if !sdl.Init({.VIDEO, .AUDIO}) {
 		log_sdl_fatal("failed to init SDL")
 	}
