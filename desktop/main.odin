@@ -108,6 +108,10 @@ main :: proc() {
 	if !sdl.SetHint(sdl.HINT_MAC_SCROLL_MOMENTUM, "1") {
 		log_sdl_warn("trackpad scrolling will have no momentum")
 	}
+	// Holding a letter repeats it. Otherwise macOS shows a menu of accents, which is for prose.
+	if !sdl.SetHint(sdl.HINT_MAC_PRESS_AND_HOLD, "0") {
+		log_sdl_warn("holding a letter will not repeat it")
+	}
 	if !sdl.Init({.VIDEO, .AUDIO}) {
 		log_sdl_fatal("failed to init SDL")
 	}
