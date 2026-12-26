@@ -13,7 +13,7 @@ app code ──► components ──► draw_* and interact ──► ui.Frame �
 | `rect.odin` | `Rect` and the cut procs, which are the whole layout system |
 | `draw.odin` | `Rect_Instance`, the one struct that draws everything |
 | `text.odin` | Text styles, glyph baking, `draw_text` |
-| `ui.odin` | `begin`, `end`, `interact`, `animate` |
+| `ui.odin` | `begin`, `end`, `interact`, `focused_keys`, `animate` |
 | `components.odin` | Button, toggle, slider, splitter |
 | `scroll.odin` | Scrolling content, and its scroll bar |
 | `panels.odin` | Side panels that open, close and resize, and their buttons |
@@ -33,8 +33,8 @@ git checkout -b my_experiment ui_library
 ```
 
 Write a screen next to `demo.odin` and call it from `app_update_and_render` in
-`desktop/app.odin`, in place of `demo_screen`. Its state goes in `App_State`. Keys come from
-`app_input`; bind new ones in `desktop/input.odin`.
+`desktop/app.odin`, in place of `demo_screen`. Its state goes in `App_State`. Keys reach
+widgets through `ui.focused_keys`; `desktop/input.odin` has the list and the app-wide ones.
 
 ## One frame
 
@@ -96,6 +96,11 @@ the pointer.
   drawn. `interact` asks for that extra frame by itself. If something else changes state in
   the middle of a frame, call `request_frame`.
 - **Strings** are read immediately, so `fmt.tprintf` is fine.
+- **Keyboard:** call `take_focus` when a widget is clicked, and read `focused_keys` in it. Typed
+  text and other keys arrive in one list, in order. `c.input.window_focused` says whether to
+  show a caret at all.
+- **Characters** outside ASCII are rasterized the first time they are drawn. One the font
+  doesn't have, like most emoji, draws as □.
 - **Images:** `draw_image` takes a texture made by the backend. See
   `Stream_Texture` in `desktop/gpu_renderer.odin` for one that changes every frame.
 - **Limits** are constants (`MaxRects`, `MaxBatches`, `MaxAnimations`, `AtlasSize`) and all
@@ -110,5 +115,5 @@ and draw `count` instances from `first`, four vertices each. The two shaders in
 
 ## Not here
 
-Content-sized layout, text input, keyboard focus, text shaping and kerning, characters
-outside the list in `text.odin`, blur, and accessibility. Each waits for a screen that needs it.
+Content-sized layout, a text field, moving the focus with Tab, text shaping and kerning, blur,
+and accessibility. Each waits for a screen that needs it.
