@@ -21,9 +21,11 @@ by the code doing the work or queried from linked libraries.
   and marked "included in …"; steps that never ran print "not executed".
 - **Frames:** per `Stage`, whole-session count, total, mean, worst, and the frame the
   worst happened on. Stages are non-overlapping and in execution order; `untimed` is
-  the frame mean minus stage means; the frame total is last. All timings are
-  wall-clock and include waiting inside calls. Also: share of loop time inside
-  present, timer resolution, and instrumentation overhead measured at exit.
+  the loop time minus every stage. A frame is one loop iteration, presented or not.
+  The loop sleeps in `wait` when nothing changes, so `frame interval` only counts
+  back-to-back frames while something animates. All timings are wall-clock and include
+  waiting inside calls. Also: share of loop time asleep and inside present, timer
+  resolution, and instrumentation overhead measured at exit.
 - **Memory:** arenas sampled each frame before the scratch reset (and before startup's
   temp scope ends): peak used (+frame), peak committed, reserved, peak reserved, growth
   and release counts. Growth with zero releases means undersized; growth and releases
@@ -43,7 +45,8 @@ instrumentation for it; "not executed" means it ran zero times.
   report stage + Tracy zone, same name and boundaries by construction.
 - `trace_begin("name")` / `trace_end(zone)` or `trace_scope("name")`: Tracy-only
   detail; nests anywhere.
-- `frame_begin`: frame counter, frame interval, Tracy frame mark.
+- `frame_begin`: frame counter, frame interval, Tracy frame mark. The mark is where the
+  loop wakes, so an idle Tracy frame ends with a long `wait` zone.
 - `tracked_arena_allocator`: each arena is a named pool in Tracy's Memory view, with
   allocation callstacks (default depth 16, `just tracy_alloc_callstack=N`); `free_all`
   discards the pool. Identity when Tracy is off. In `on` mode, allocations made before

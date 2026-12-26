@@ -14,13 +14,16 @@ import tracy "ext:odin-tracy"
 // names and boundaries cannot drift. trace_* scopes are Tracy-only detail and can
 // nest anywhere, including inside stages.
 
-// Non-overlapping per-frame stages, in execution order. Reported every run.
+// Non-overlapping stages of one loop iteration, in execution order. Reported every run.
 Stage :: enum {
+	// Asleep until an event or the app's deadline; not executed while animating. On
+	// macOS this also covers live resizes, which run inside the wait.
+	Wait,
 	// Reset input state and drain SDL events.
 	Input,
 	// app_update_and_render call only; not executed while paused.
 	App_Update,
-	// SDL_UpdateTexture call.
+	// SDL_UpdateTexture call; only when the app changed the video frame.
 	Texture_Upload,
 	// Clear and texture draw submission; not GPU execution.
 	Render_Commands,
@@ -30,6 +33,7 @@ Stage :: enum {
 
 // Shared by the report and Tracy zones.
 stage_names := [Stage]string {
+	.Wait            = "wait",
 	.Input           = "input",
 	.App_Update      = "app_update",
 	.Texture_Upload  = "texture_upload",
@@ -37,10 +41,12 @@ stage_names := [Stage]string {
 	.Present         = "present",
 }
 
-// Session aggregates, summed over every frame.
+// Session aggregates, summed over every frame. A frame is one loop iteration, whether
+// or not it presented; it starts when the loop wakes.
 Frame_Stages :: struct {
-	// Loop start to next loop start: pacing, not cost. Skips the first interval,
-	// which measures startup instead. Includes paused frames and debugger stops.
+	// Wake to next wake while animating: pacing, not cost. Frames the loop slept before
+	// are left out, or the interval would measure how long the user did nothing. Skips
+	// the first interval, which measures startup instead. Includes debugger stops.
 	// Attributed to the frame the interval ends at.
 	frame_interval: Stage_Stats,
 	stages:         [Stage]Stage_Stats,
@@ -61,12 +67,12 @@ Stage_Scope :: struct {
 	zone:       tracy.ZoneCtx,
 }
 
-// Starts the frame: counts it, records the previous frame's interval, and marks a
-// Tracy frame at the same boundary. Returns the frame number.
-frame_begin :: proc(frame_started_at: u64, previous_frame_started_at: u64) -> u64 {
+// Starts the frame: counts it, records the previous frame's interval if the loop did not
+// sleep in between, and marks a Tracy frame at the same boundary. Returns the frame number.
+frame_begin :: proc(frame_started_at: u64, previous_frame_started_at: u64, animating: bool) -> u64 {
 	stats := &platform.stats
 	stats.frame_index += 1
-	if stats.frame_index > 1 {
+	if stats.frame_index > 1 && animating {
 		stage_record(&stats.frames.frame_interval, previous_frame_started_at, frame_started_at, stats.frame_index)
 	}
 	tracy.FrameMark()

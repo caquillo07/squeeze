@@ -71,10 +71,11 @@ Initial stage contracts (wall-clock monotonic ticks, displayed in ms):
 
 | Stage            | Boundary                             | Notes                                |
 |------------------|--------------------------------------|--------------------------------------|
-| Frame interval   | Between consecutive loop starts      | Pacing, not cost                     |
+| Wait             | Blocked until an event or deadline   | Not executed while animating         |
+| Frame interval   | Wake to next wake while animating    | Pacing, not cost; sleeps left out    |
 | Input processing | Reset input state + drain SDL events |                                      |
 | App update       | `app_update_and_render` call         | Count excludes paused frames         |
-| Texture upload   | `SDL_UpdateTexture` call             |                                      |
+| Texture upload   | `SDL_UpdateTexture` call             | Only when the video frame changed    |
 | Render commands  | Clear + texture draw submission      | Not GPU execution                    |
 | Present call     | `SDL_RenderPresent` call             | May include vsync/compositor waiting |
 
@@ -168,11 +169,12 @@ Window moves are jerky. The loop redraws a static image every frame and spends ~
 its time blocked in `SDL_RenderPresent`, so the main thread rarely sits in the event loop.
 One run also showed a ~1 s `present` stall (likely Metal's drawable timeout while the
 window was occluded/changing displays) and a 139 ms event-pump block during a move.
-- [ ] Experiment: present only on first frame and resize/expose; otherwise wait for events. Confirm jerks disappear
-- [ ] Event-driven loop: redraw only when something changed; block in `SDL_WaitEventTimeout` until the next event or deadline (animation frame, video frame, timer)
-- [ ] Keep running continuously (display-paced, vsync on) while anything animates or plays
-- [ ] Redraw during live resize via an event watch on expose events, if needed
-- [ ] Report: presented vs skipped frames, time spent waiting for events
+- [ ] Confirm on macOS that window moves are smooth with the event-driven loop (`just run-desktop`, drag the window; Space plays a moving bar)
+- [x] Event-driven loop: redraw only when something changed; block in `SDL_WaitEventTimeout` until the next event or deadline (animation frame, video frame, timer)
+- [x] Keep running continuously (display-paced, vsync on) while anything animates or plays
+- [x] Redraw during live resize via an event watch on expose events (SDL sends them from inside AppKit's resize loop)
+- [x] Report: presented vs skipped frames, time spent waiting for events
+- [ ] A hidden window sleeps, so playback stops with it. Audio will need the app to keep updating without presenting
 - [ ] Re-check idle CPU after the change: Activity Monitor shows ~30% of one core for a static image (all threads; main thread works ~15%). Investigate (Tracy off vs on, Time Profiler by thread) only if it does not drop substantially
 
 ## Next Session
