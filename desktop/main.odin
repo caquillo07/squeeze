@@ -115,6 +115,7 @@ main :: proc() {
 	if !sdl.Init({.VIDEO, .AUDIO}) {
 		log_sdl_fatal("failed to init SDL")
 	}
+	system_set_up_menu()
 
 	platform.stats.info.sdl_version = sdl.GetVersion()
 	platform.stats.info.sdl_revision = string(sdl.GetRevision())

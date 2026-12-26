@@ -138,7 +138,7 @@ tree_view :: proc(c: ^ui.Context, tree: ^Tree, area: ui.Rect, documents: []^Docu
 	}
 
 	height := f32(len(tree.visible) * TreeRowHeight)
-	tree.scroll.content_height = height
+	tree.scroll.content_size = height
 	content := ui.begin_scroll(c, area, 0, &tree.scroll)
 	first := int((area.min.y - content.min.y) / TreeRowHeight)
 	last := min(first + int(ui.rect_size(area).y / TreeRowHeight) + 1, len(tree.visible) - 1)

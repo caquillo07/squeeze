@@ -338,3 +338,19 @@ runaway_vim_commands_end :: proc(t: ^testing.T) {
 		testing.expect(t, len(e.d.text) <= MaxFileBytes)
 	}
 }
+
+@(test)
+vim_goes_to_other_tabs :: proc(t: ^testing.T) {
+	e := vim_editor_with("|one two")
+	defer vim_editor_close(e)
+	Try :: struct {
+		keys:      string,
+		wants_tab: int,
+	}
+	// The last one goes by number in Vim, and does nothing here.
+	for try in ([]Try{{"gt", 1}, {"gT", -1}, {"2gT", -2}, {"2gt", 0}}) {
+		e.vim.wants_tab = 0
+		type(e, try.keys)
+		testing.expect_value(t, e.vim.wants_tab, try.wants_tab)
+	}
+}

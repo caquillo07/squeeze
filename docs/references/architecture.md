@@ -60,6 +60,8 @@ in `demo.odin`, but nothing calls it.
 | `editor_document.odin` | The text of a file: storage, edits, undo, caret. No drawing |
 | `editor_view.odin` | Draws a document and turns input into edits |
 | `editor_files.odin`, `editor_merge.odin`, `editor_disk.odin`, `file_watch.odin` | [Saving, and taking in what other programs write](saving_and_merging.md) |
+| `editor_tabs.odin`, `editor_search.odin`, `text_search.odin` | [The open files, and searching the project](getting_around.md) |
+| `editor_panel.odin` | The list to pick from, for that search and for symbols |
 | `editor_syntax.odin` | Colors for Odin |
 | `editor_vim.odin`, `editor_vim_motions.odin` | [Vim's keys](vim_bindings.md), off by default |
 | `editor_symbols.odin` | Go to symbol and go to definition, on top of [`core/index`](code_index.md) |
@@ -69,7 +71,7 @@ The loop is event driven: it sleeps in SDL until there is input or a deadline, a
 one frame each time it wakes. `app_update_and_render` returns a frame whose `wake_after`
 says when it wants to run again: `0` for the next display frame, a number of seconds, or `nil` to sleep until
 input. Another thread wakes the loop by pushing an SDL event: the index does that when it has
-looked at the disk.
+looked at the disk, and so do the watch on the open files and the project search.
 
 Playback, gallery, and processing remain future work.
 

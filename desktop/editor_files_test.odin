@@ -48,7 +48,9 @@ desk_open :: proc(t: ^testing.T, name, text: string) -> (^Desk, ^Document) {
 @(private = "file")
 desk_close :: proc(desk: ^Desk) {
 	index.destroy(&desk.e.symbols.code_index)
-	editor_forget_document(&desk.e, desk.e.document)
+	for d in desk.e.documents {
+		editor_forget_document(&desk.e, d)
+	}
 	vmem.arena_destroy(&desk.e.message_arena)
 	vmem.arena_destroy(&desk.arena)
 	os.remove_all(desk.folder)
@@ -61,6 +63,7 @@ frame :: proc(desk: ^Desk, keys: ..ui.Key_Press) {
 	defer desk.c.input.keys = nil
 	desk.c.wake_after = nil
 	editor_update_files(&desk.c, &desk.e)
+	editor_update_tabs(&desk.c, &desk.e)
 }
 
 // Only goes on when something wakes the app, as the real loop does. So this also notices when
@@ -361,4 +364,63 @@ quitting_with_something_unsaved :: proc(t: ^testing.T) {
 	testing.expect(t, !editor_can_quit(&desk.e, 1))
 	testing.expect(t, editor_can_quit(&desk.e, 2))
 	testing.expect(t, !editor_can_quit(&desk.e, 60))
+}
+
+@(test)
+tabs :: proc(t: ^testing.T) {
+	desk, _ := desk_open(t, "tabs", "first\n")
+	defer desk_close(desk)
+	context.allocator = vmem.arena_allocator(&desk.arena)
+	e := &desk.e
+	expect_tabs :: proc(desk: ^Desk, expected: string, loc := #caller_location) {
+		names := make([dynamic]string, context.temp_allocator)
+		for d in desk.e.documents {
+			append(&names, fmt.tprintf("[%s]" if d == desk.e.document else "%s", d.name))
+		}
+		testing.expect_value(desk.t, strings.join(names[:], " ", context.temp_allocator), expected, loc = loc)
+	}
+	open :: proc(desk: ^Desk, name: string) {
+		path := strings.concatenate({desk.folder, "/", name}, context.temp_allocator)
+		_ = os.write_entire_file(path, "text\n")
+		editor_open_file(&desk.e, path)
+	}
+	open(desk, "b")
+	open(desk, "c")
+	expect_tabs(desk, "file.txt b [c]")
+
+	// Around, with every kind of key.
+	next := ui.Key_Press{.Right_Bracket, {.Shortcut, .Shift}, 0}
+	previous := ui.Key_Press{.Left_Bracket, {.Shortcut, .Shift}, 0}
+	frame(desk, next)
+	expect_tabs(desk, "[file.txt] b c")
+	frame(desk, previous, previous)
+	expect_tabs(desk, "file.txt [b] c")
+	frame(desk, {key = .Tab, modifiers = {.Control}})
+	expect_tabs(desk, "file.txt b [c]")
+	frame(desk, {key = .Tab, modifiers = {.Control, .Shift}})
+	expect_tabs(desk, "file.txt [b] c")
+
+	// A file that is open already isn't opened twice, and a new one comes next to this one.
+	open(desk, "c")
+	open(desk, "b")
+	open(desk, "d")
+	expect_tabs(desk, "file.txt b [d] c")
+
+	// Closing goes back to where it was opened from.
+	close := ui.Key_Press{.W, {.Shortcut}, 0}
+	frame(desk, close)
+	expect_tabs(desk, "file.txt [b] c")
+
+	// Not saved: only the second time, and only for the same file.
+	document_insert(e.document, "x", .Typing)
+	frame(desk, close)
+	frame(desk, next, close)
+	frame(desk, close)
+	expect_tabs(desk, "file.txt [b]")
+	frame(desk, close)
+	expect_tabs(desk, "[file.txt]")
+	frame(desk, close)
+	expect_tabs(desk, "")
+	testing.expect(t, e.document == nil)
+	frame(desk, close, next)
 }

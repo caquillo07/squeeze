@@ -3,15 +3,16 @@ package ui
 import "core:unicode"
 import "core:unicode/utf8"
 
-// One line of text to type into. It has a caret but no selection, and knows nothing about the
-// clipboard: to paste, the app calls text_field_insert.
+// One line of text to type into. It has a caret, and the only selection there is is all of it. It
+// knows nothing about the clipboard: to paste, the app calls text_field_insert.
 
 MaxFieldBytes :: 256 // more is not taken
 
 Text_Field :: struct {
-	text:  [dynamic; MaxFieldBytes]u8,
-	caret: int, // byte
-	shift: f32, // how far the text has moved to the left to keep the caret in view
+	text:        [dynamic; MaxFieldBytes]u8,
+	caret:       int, // byte
+	shift:       f32, // how far the text has moved to the left to keep the caret in view
+	is_selected: bool, // all of it, so typing starts over
 }
 
 // Returns true when the text changed. The other keys, like Enter and Up, are still in
@@ -32,6 +33,7 @@ text_field :: proc(
 	s := interact(c, id, r, .Text)
 	if s.pressed {
 		take_focus(c, id)
+		field.is_selected = false
 		field.caret = text_field_at(c, field, style, c.input.mouse.x - r.min.x + field.shift)
 	}
 
@@ -46,6 +48,11 @@ text_field :: proc(
 		draw_text(c, r, style, c.theme.text_faint, placeholder)
 	}
 	left := r.min.x - field.shift
+	if field.is_selected {
+		height := style_fonts[style].size * 1.5
+		top := rect_center(r).y - height / 2
+		draw_rect(c, {{left, top}, {left + text_width(c, style, text), top + height}}, c.theme.accent, 3)
+	}
 	draw_text(c, {{left, r.min.y}, r.max}, style, c.theme.text, text)
 	if c.focus == id && c.input.window_focused {
 		// It doesn't blink, so a field nobody types in uses no CPU.
@@ -61,10 +68,14 @@ text_field_clear :: proc(field: ^Text_Field) {
 	clear(&field.text)
 	field.caret = 0
 	field.shift = 0
+	field.is_selected = false
 }
 
-// Puts text at the caret. What doesn't fit is left out, and so are new lines.
+// Puts text at the caret, or in place of what is selected. What doesn't fit is left out, and so are new lines.
 text_field_insert :: proc(field: ^Text_Field, text: string) {
+	if field.is_selected {
+		text_field_clear(field)
+	}
 	for character in text {
 		bytes, size := utf8.encode_rune(character)
 		if unicode.is_control(character) || len(field.text) + size > MaxFieldBytes {
@@ -80,10 +91,35 @@ text_field_insert :: proc(field: ^Text_Field, text: string) {
 // Returns true when the text changed.
 text_field_key :: proc(field: ^Text_Field, press: Key_Press) -> bool {
 	size := len(field.text)
+	was_selected := field.is_selected
 	#partial switch press.key {
 	case .Character:
 		buffer, count := utf8.encode_rune(press.character)
 		text_field_insert(field, string(buffer[:count]))
+		return true
+	case .A:
+		if .Shortcut in press.modifiers {
+			field.is_selected = size > 0
+		}
+		return false
+	case .Left, .Right, .Home, .End, .Backspace, .Delete:
+		field.is_selected = false
+	}
+	if was_selected {
+		#partial switch press.key {
+		case .Left:
+			field.caret = 0
+			return false
+		case .Right:
+			field.caret = size
+			return false
+		case .Backspace, .Delete:
+			text_field_clear(field)
+			return true
+		}
+	}
+
+	#partial switch press.key {
 	case .Left:
 		field.caret = text_field_before(field, press.modifiers)
 	case .Right:

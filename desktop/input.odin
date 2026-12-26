@@ -126,6 +126,8 @@ ui_key :: proc(keycode: sdl.Keycode) -> (key: ui.Key, ok: bool) {
 		return .Z, true
 	case sdl.K_LEFTBRACKET:
 		return .Left_Bracket, true
+	case sdl.K_RIGHTBRACKET:
+		return .Right_Bracket, true
 	}
 	return .Character, false
 }

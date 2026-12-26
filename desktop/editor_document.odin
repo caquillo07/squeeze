@@ -732,6 +732,9 @@ document_key :: proc(d: ^Document, press: ui.Key_Press, page: int) -> bool {
 	case .Enter:
 		document_new_line(d)
 	case .Tab:
+		if .Control in press.modifiers {
+			return false // goes to another file
+		}
 		first, last := document_line_at(d, low), document_line_at(d, high)
 		if select || first != last {
 			if last > first && high == d.lines[last].start {

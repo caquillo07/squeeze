@@ -19,6 +19,39 @@ system_always_shows_scroll_bars :: proc() -> bool {
 	return intrinsics.objc_send(int, NSScroller, "preferredScrollerStyle") == NSScrollerStyleLegacy
 }
 
+@(objc_class = "NSApplication")
+NSApplication :: struct {
+	using _: intrinsics.objc_object,
+}
+
+@(objc_class = "NSMenu")
+NSMenu :: struct {
+	using _: intrinsics.objc_object,
+}
+
+@(objc_class = "NSMenuItem")
+NSMenuItem :: struct {
+	using _: intrinsics.objc_object,
+}
+
+// SDL's Window menu closes the window with Command+W. In an app with tabs that closes a tab, and
+// the window gets Shift+Command+W. Nothing happens when there is no such menu, because a message
+// to nil does nothing and returns nil.
+system_set_up_menu :: proc() {
+	ShiftCommand :: uint(1 << 17 | 1 << 20) // NSEventModifierFlagShift and Command
+	app := intrinsics.objc_send(^NSApplication, NSApplication, "sharedApplication")
+	menu := intrinsics.objc_send(^NSMenu, app, "windowsMenu")
+	// SDL gives the item no target, so that it goes to the window in front.
+	target: ^intrinsics.objc_object
+	action := intrinsics.objc_find_selector("performClose:")
+	index := intrinsics.objc_send(int, menu, "indexOfItemWithTarget:andAction:", target, action)
+	if index < 0 {
+		return // asking for an item that isn't there is an exception
+	}
+	item := intrinsics.objc_send(^NSMenuItem, menu, "itemAtIndex:", index)
+	intrinsics.objc_send(nil, item, "setKeyEquivalentModifierMask:", ShiftCommand)
+}
+
 // ── Files ───────────────────────────────────
 
 // Permissions, owner, access lists, and extended attributes like Finder's tags.

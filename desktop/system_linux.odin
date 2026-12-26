@@ -9,6 +9,10 @@ system_always_shows_scroll_bars :: proc() -> bool {
 	return false
 }
 
+// There is no menu that takes keys.
+system_set_up_menu :: proc() {
+}
+
 // ── Files ───────────────────────────────────
 
 // The permissions are copied by the caller. A file that has more than that, like an access list,
