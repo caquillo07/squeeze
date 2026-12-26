@@ -256,3 +256,26 @@ a_character_outside_ascii_is_baked_once :: proc(t: ^testing.T) {
 	testing.expect_value(t, frame.atlas_version, missing)
 	testing.expect_value(t, frame.rects[0].src, frame.rects[1].src)
 }
+
+@(test)
+only_the_focused_widget_gets_keys :: proc(t: ^testing.T) {
+	c := test_context()
+	first, second := id("first"), id("second")
+	keys := []Key_Press{{key = .Enter}}
+
+	begin(c, {}, TestSize, 1, 0)
+	take_focus(c, first)
+	testing.expect_value(t, end(c).wake_after, Maybe(f64)(0))
+
+	// Enter in the first widget moves the focus. The second must not see that same Enter.
+	begin(c, {keys = keys}, TestSize, 1, 0)
+	testing.expect_value(t, len(focused_keys(c, first)), 1)
+	take_focus(c, second)
+	testing.expect_value(t, len(focused_keys(c, second)), 0)
+	end(c)
+
+	begin(c, {keys = keys}, TestSize, 1, 0)
+	testing.expect_value(t, len(focused_keys(c, first)), 0)
+	testing.expect_value(t, len(focused_keys(c, second)), 1)
+	end(c)
+}

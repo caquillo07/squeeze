@@ -18,11 +18,16 @@ WindowHeight :: 900
 // make the first animated frame jump.
 MaxFrameTime :: 1.0 / 30.0
 
+// More than a person types in one frame. An input method can commit a longer text at once,
+// and the rest of that is lost.
+MaxKeyPresses :: 256
+
 Platform :: struct {
 	clock_freq:     f64,
 	gpu_renderer:   GPU_Renderer,
 	app:            App_State,
 	app_input:      App_Input,
+	keys:           [dynamic; MaxKeyPresses]ui.Key_Press,
 	stats:          Run_Stats,
 	started_at:     u64,
 	last_update_at: u64, // when the app last ran; dt is measured from here
@@ -108,6 +113,7 @@ main :: proc() {
 	platform.cursors = {
 		.Arrow    = sdl.CreateSystemCursor(.DEFAULT),
 		.Hand     = sdl.CreateSystemCursor(.POINTER),
+		.Text     = sdl.CreateSystemCursor(.TEXT),
 		.Resize_X = sdl.CreateSystemCursor(.EW_RESIZE),
 		.Resize_Y = sdl.CreateSystemCursor(.NS_RESIZE),
 	}
@@ -123,6 +129,11 @@ main :: proc() {
 	// Main loop and Frame timing
 	// todo(hector) - make these timings be scope based as well, like niice
 	app_init(&platform.app)
+
+	// Without this SDL reports keys but no text.
+	if !sdl.StartTextInput(platform.gpu_renderer.window) {
+		log_sdl_warn("typing will not work")
+	}
 
 	platform.stats.info.workload = "UI library demo"
 
@@ -154,6 +165,7 @@ main :: proc() {
 		// Process input events
 		input := stage_begin(.Input)
 		reset_app_input(&platform.app_input)
+		clear(&platform.keys)
 		event: sdl.Event
 		for sdl.PollEvent(&event) {
 			#partial switch event.type {
@@ -168,10 +180,28 @@ main :: proc() {
 			case .WINDOW_OCCLUDED:
 				// todo
 				log.infof("window has been occluded")
+			case .TEXT_INPUT:
+				// Command+C is a shortcut, not the letter c.
+				if .Shortcut not_in ui_modifiers(sdl.GetModState()) {
+					for character in string(event.text.text) {
+						append(&platform.keys, ui.Key_Press{character = character})
+					}
+				}
 			case .KEY_DOWN, .KEY_UP:
 				// todo: contexts + raw key array (see input_system_spec.md)
 				is_down := event.type == .KEY_DOWN
-				if !is_down || (is_down && !event.key.repeat) { 	// kind of usesless... but just in case
+				if is_down {
+					if key, ok := ui_key(event.key.key); ok {
+						press := ui.Key_Press {
+							key       = key,
+							modifiers = ui_modifiers(event.key.mod),
+						}
+						append(&platform.keys, press)
+					}
+				}
+				// The keys below are plain letters, so they only work while no widget has the keyboard.
+				is_free := platform.app.ui.focus == 0
+				if !is_down || (!event.key.repeat && is_free) {
 					for btn in InputAction {
 						if event.key.scancode == key_bindings[btn] {
 							update_button(&platform.app_input.buttons[btn], is_down)
@@ -190,7 +220,10 @@ main :: proc() {
 
 			case .MOUSE_BUTTON_DOWN, .MOUSE_BUTTON_UP:
 				is_down := event.type == .MOUSE_BUTTON_DOWN
-				if event.button.button == sdl.BUTTON_LEFT do update_button(&platform.app_input.mouse_left, is_down)
+				if event.button.button == sdl.BUTTON_LEFT {
+					update_button(&platform.app_input.mouse_left, is_down)
+					platform.app_input.mouse_clicks = int(event.button.clicks)
+				}
 				if event.button.button == sdl.BUTTON_RIGHT do update_button(&platform.app_input.mouse_right, is_down)
 
 			case .WINDOW_MOUSE_LEAVE:
@@ -198,6 +231,7 @@ main :: proc() {
 				platform.app_input.mouse_position = {-1000, -1000}
 			}
 		}
+		platform.app_input.keys = platform.keys[:]
 		stage_end(input)
 
 		if button_is_pressed(platform.app_input.buttons[.GlobalGamePause]) {
@@ -283,6 +317,8 @@ update_and_present :: proc(input: ^App_Input) -> (wake_after: Maybe(f64), presen
 	dt := min(elapsed_from(platform.last_update_at, now), MaxFrameTime)
 	platform.last_update_at = now
 	input.time = elapsed_from(platform.started_at, now)
+	input.modifiers = ui_modifiers(sdl.GetModState())
+	input.window_focused = .INPUT_FOCUS in sdl.GetWindowFlags(platform.gpu_renderer.window)
 
 	frame: ui.Frame
 	{

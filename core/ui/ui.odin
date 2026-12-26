@@ -21,6 +21,8 @@ Context :: struct {
 	hot:             Id, // under the mouse this frame
 	active:          Id, // was pressed, and keeps the mouse until the button is up
 	last_mouse:      Vec2,
+	focus:           Id, // has the keyboard
+	next_focus:      Id, // gets it at the next begin
 	cursor:          Cursor,
 	animations:      [MaxAnimations]Animation,
 	animation_count: int,
@@ -54,16 +56,61 @@ Input :: struct {
 	mouse:              Vec2, // logical units; far outside the window when the mouse left it
 	mouse_down:         bool, // held now
 	mouse_pressed:      bool, // went down since the last frame, even if it is up again
+	mouse_clicks:       int, // 2 when that press was the second of a double-click, and so on
 	scroll:             Vec2, // x: positive moves the view right. y: positive moves it up
 	time:               f64, // seconds, counting from anywhere
+	keys:               []Key_Press, // typed text and other keys, in order; read until end
+	modifiers:          bit_set[Key_Modifier], // held now, for clicks; a Key_Press has its own
+	window_focused:     bool, // the window gets the keyboard
 
 	// The system's setting. Without it they only show up while scrolling.
 	scroll_bars_always: bool,
 }
 
+Key_Press :: struct {
+	key:       Key,
+	modifiers: bit_set[Key_Modifier],
+	character: rune, // for Character
+}
+
+// What an app does something with. Character is typed text, after the keyboard layout, dead
+// keys and input methods. A letter key comes on top of that, for shortcuts.
+Key :: enum {
+	Character,
+	Left,
+	Right,
+	Up,
+	Down,
+	Home,
+	End,
+	Page_Up,
+	Page_Down,
+	Backspace,
+	Delete,
+	Enter,
+	Tab,
+	Escape,
+	A,
+	C,
+	V,
+	X,
+	Y,
+	Z,
+}
+
+// Named by what they do, because that differs per system: Shortcut is Command on a Mac and
+// Control elsewhere. Word, which makes the arrows jump, is Option on a Mac and Control
+// elsewhere.
+Key_Modifier :: enum {
+	Shift,
+	Shortcut,
+	Word,
+}
+
 Cursor :: enum {
 	Arrow,
 	Hand,
+	Text,
 	Resize_X,
 	Resize_Y,
 }
@@ -113,6 +160,7 @@ begin :: proc(c: ^Context, input: Input, size: Vec2, scale: f32, dt: f64) {
 	c.wake_after = nil
 
 	c.hot = 0
+	c.focus = c.next_focus
 	c.cursor = .Arrow
 
 	c.rect_count = 0
@@ -215,6 +263,25 @@ interact :: proc(c: ^Context, id: Id, r: Rect, cursor: Cursor = .Arrow) -> Signa
 		request_frame(c)
 	}
 	return s
+}
+
+// ── Keyboard ────────────────────────────────
+
+// Gives the keyboard to a widget until another one takes it. That happens at the next frame,
+// so a key that moves the focus is not seen by both widgets.
+take_focus :: proc(c: ^Context, id: Id) {
+	if c.next_focus != id {
+		c.next_focus = id
+		request_frame(c)
+	}
+}
+
+// The keys pressed since the last frame, for the widget that has the keyboard. Others get none.
+focused_keys :: proc(c: ^Context, id: Id) -> []Key_Press {
+	if c.focus != id {
+		return nil
+	}
+	return c.input.keys
 }
 
 // ── Animation ───────────────────────────────

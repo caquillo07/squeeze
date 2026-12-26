@@ -38,6 +38,12 @@ App_Input :: struct {
 	mouse_position_delta: Vec2,
 	mouse_left:           Button_State,
 	mouse_right:          Button_State,
+	mouse_clicks:         int, // of the last left press: 2 for a double-click
+
+	// Keyboard
+	keys:                 []ui.Key_Press, // since the last frame, in order; from Platform.keys
+	modifiers:            bit_set[ui.Key_Modifier], // held now
+	window_focused:       bool,
 
 	// Seconds since startup. Unlike dt it is never capped, so use it for deadlines.
 	time:                 f64,
@@ -66,6 +72,10 @@ app_update_and_render :: proc(
 		mouse              = app_input.mouse_position,
 		mouse_down         = button_is_down(app_input.mouse_left),
 		mouse_pressed      = button_is_pressed(app_input.mouse_left),
+		mouse_clicks       = app_input.mouse_clicks,
+		keys               = app_input.keys,
+		modifiers          = app_input.modifiers,
+		window_focused     = app_input.window_focused,
 		scroll             = {app_input.mouse_pan_delta, app_input.mouse_scroll_delta},
 		time               = app_input.time,
 		scroll_bars_always = system_always_shows_scroll_bars() || app.demo.scroll_bars_always,
