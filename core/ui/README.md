@@ -19,8 +19,8 @@ app code ──► components ──► draw_* and interact ──► ui.Frame �
 | `panels.odin` | Side panels that open, close and resize, and their buttons |
 | `theme.odin` | Colors |
 
-The SDL GPU backend is `desktop/ui_renderer.odin`. The example is `desktop/demo.odin`, one
-screen with every component, text style and color: `just run-desktop`.
+The SDL GPU backend is `desktop/ui_renderer.odin`. The example is the player screen: start
+at `desktop/player_screen.odin`, then `inspector.odin`, `scopes.odin` and `timeline.odin`.
 
 `just test-ui` runs the tests, which need no window.
 
@@ -101,8 +101,8 @@ the pointer.
   show a caret at all.
 - **Characters** outside ASCII are rasterized the first time they are drawn. One the font
   doesn't have, like most emoji, draws as □.
-- **Images:** `draw_image` takes a texture made by the backend. The demo has none, so
-  uploading one in `renderer_present_frame` is up to the app.
+- **Images:** `draw_image` takes a texture made by the backend. See
+  `Stream_Texture` in `desktop/gpu_renderer.odin` for one that changes every frame.
 - **Limits** are constants (`MaxRects`, `MaxBatches`, `MaxAnimations`, `AtlasSize`) and all
   memory is allocated in `init`. Rects past the limit are dropped and counted in
   `Context.dropped_rects`.

@@ -24,7 +24,7 @@ App_State :: struct {
 	// debug
 	debug_mode: bool,
 	ui:         ui.Context,
-	demo:       Demo,
+	player:     Player,
 }
 
 App_Input :: struct {
@@ -56,7 +56,7 @@ app_init :: proc(app: ^App_State) {
 	if ui.init(&app.ui, regular_font, semibold_font, mono_font, ui.DarkTheme) != nil {
 		panic("Failed to allocate the UI")
 	}
-	demo_init(&app.demo)
+	player_init(&app.player)
 }
 
 // Advances the app and builds its screen. The frame's wake_after says when to call this
@@ -68,6 +68,9 @@ app_update_and_render :: proc(
 	window_size: Vec2,
 	window_scale: f32,
 ) -> ui.Frame {
+	player := &app.player
+	player_update(player, app_input, dt)
+
 	ui_input := ui.Input {
 		mouse              = app_input.mouse_position,
 		mouse_down         = button_is_down(app_input.mouse_left),
@@ -78,9 +81,17 @@ app_update_and_render :: proc(
 		window_focused     = app_input.window_focused,
 		scroll             = {app_input.mouse_pan_delta, app_input.mouse_scroll_delta},
 		time               = app_input.time,
-		scroll_bars_always = system_always_shows_scroll_bars() || app.demo.scroll_bars_always,
+		scroll_bars_always = system_always_shows_scroll_bars(),
 	}
 	ui.begin(&app.ui, ui_input, window_size, window_scale, dt)
-	demo_screen(&app.ui, &app.demo)
-	return ui.end(&app.ui)
+	player_screen(&app.ui, player)
+	frame := ui.end(&app.ui)
+
+	if player.playing {
+		frame.wake_after = 0
+	} else if player.now < player.copied_until {
+		copied_wake := player.copied_until - player.now
+		frame.wake_after = min(copied_wake, frame.wake_after.? or_else copied_wake)
+	}
+	return frame
 }
