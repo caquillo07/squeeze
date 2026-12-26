@@ -65,7 +65,9 @@ main :: proc() {
 		kb(declarations * size_of(index.Declaration)),
 		kb(table),
 	)
-	fmt.printfln("process memory: %.0f KB more than before the index", kb(memory_in_use() - before))
+	if before > 0 {
+		fmt.printfln("process memory: %.0f KB more than before the index", kb(memory_in_use() - before))
+	}
 
 	for typed in ([]string{"e", "ed", "edi", "open", "open_file", "documentmove", "dmw", "zzzz"}) {
 		best := max(time.Duration)
@@ -115,7 +117,7 @@ cpu_time :: proc() -> time.Duration {
 	return time.Duration(total * 1000)
 }
 
-// Only on Linux: what is in physical memory now, and not in a file.
+// What is in physical memory now, and not in a file. Only on Linux, 0 elsewhere.
 memory_in_use :: proc() -> int {
 	status, error := os.read_entire_file("/proc/self/status", context.temp_allocator)
 	if error != nil {
