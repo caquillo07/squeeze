@@ -14,7 +14,8 @@ test_context :: proc() -> ^Context {
 	c := new(Context, context.temp_allocator)
 	regular := #load("../../desktop/fonts/Inter-Regular.otf")
 	semibold := #load("../../desktop/fonts/Inter-SemiBold.otf")
-	assert(init(c, regular, semibold, DarkTheme, context.temp_allocator) == nil)
+	mono := #load("../../desktop/fonts/JetBrainsMono-Medium.ttf")
+	assert(init(c, regular, semibold, mono, DarkTheme, context.temp_allocator) == nil)
 	return c
 }
 
@@ -233,4 +234,68 @@ too_many_rects_are_dropped_and_counted :: proc(t: ^testing.T) {
 	frame := end(c)
 	testing.expect_value(t, len(frame.rects), MaxRects)
 	testing.expect_value(t, c.dropped_rects, 5)
+}
+
+@(test)
+a_character_outside_ascii_is_baked_once :: proc(t: ^testing.T) {
+	c := test_context()
+	draw :: proc(c: ^Context, text: string) -> Frame {
+		begin(c, {}, TestSize, 2, 0)
+		draw_text(c, TestButton, .Body, White, text)
+		return end(c)
+	}
+	plain := draw(c, "ab").atlas_version
+	first := draw(c, "aé").atlas_version
+	testing.expect_value(t, first, plain + 1)
+	testing.expect_value(t, draw(c, "éaé").atlas_version, first)
+
+	// Characters the font doesn't have share one glyph.
+	missing := draw(c, "漢").atlas_version
+	testing.expect_value(t, missing, first + 1)
+	frame := draw(c, "字漢")
+	testing.expect_value(t, frame.atlas_version, missing)
+	testing.expect_value(t, frame.rects[0].src, frame.rects[1].src)
+}
+
+@(test)
+only_the_focused_widget_gets_keys :: proc(t: ^testing.T) {
+	c := test_context()
+	first, second := id("first"), id("second")
+	keys := []Key_Press{{key = .Enter}}
+
+	begin(c, {}, TestSize, 1, 0)
+	take_focus(c, first)
+	testing.expect_value(t, end(c).wake_after, Maybe(f64)(0))
+
+	// Enter in the first widget moves the focus. The second must not see that same Enter.
+	begin(c, {keys = keys}, TestSize, 1, 0)
+	testing.expect_value(t, len(focused_keys(c, first)), 1)
+	take_focus(c, second)
+	testing.expect_value(t, len(focused_keys(c, second)), 0)
+	end(c)
+
+	begin(c, {keys = keys}, TestSize, 1, 0)
+	testing.expect_value(t, len(focused_keys(c, first)), 0)
+	testing.expect_value(t, len(focused_keys(c, second)), 1)
+	end(c)
+}
+
+@(test)
+scroll_reaches_the_end_of_very_long_content :: proc(t: ^testing.T) {
+	c := test_context()
+	Height :: 2_400_000 // 100,000 lines
+	s: Scroll
+	input := Input {
+		mouse  = {50, 50},
+		scroll = {0, -1e9},
+	}
+	for _ in 0 ..< 2 {
+		begin(c, input, TestSize, 1, 1.0 / 60.0)
+		rest := begin_scroll(c, TestView, 0, &s)
+		cut_top(&rest, Height)
+		end_scroll(c, TestView, &s, rest)
+		end(c)
+	}
+	testing.expect_value(t, s.content_height, Height)
+	testing.expect_value(t, s.offset, Height - 100)
 }

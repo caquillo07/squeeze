@@ -38,7 +38,7 @@ Batch :: struct {
 	clip:         Rect,
 }
 
-MaxRects :: 16 * 1024 // 1 MiB of instances
+MaxRects :: 32 * 1024 // 2 MiB of instances; a big window full of small text needs over 16K
 MaxBatches :: 256
 MaxClips :: 16
 

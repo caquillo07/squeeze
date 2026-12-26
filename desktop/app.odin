@@ -38,6 +38,12 @@ App_Input :: struct {
 	mouse_position_delta: Vec2,
 	mouse_left:           Button_State,
 	mouse_right:          Button_State,
+	mouse_clicks:         int, // of the last left press: 2 for a double-click
+
+	// Keyboard
+	keys:                 []ui.Key_Press, // since the last frame, in order; from Platform.keys
+	modifiers:            bit_set[ui.Key_Modifier], // held now
+	window_focused:       bool,
 
 	// Seconds since startup. Unlike dt it is never capped, so use it for deadlines.
 	time:                 f64,
@@ -46,7 +52,8 @@ App_Input :: struct {
 app_init :: proc(app: ^App_State) {
 	regular_font := #load("fonts/Inter-Regular.otf")
 	semibold_font := #load("fonts/Inter-SemiBold.otf")
-	if ui.init(&app.ui, regular_font, semibold_font, ui.DarkTheme) != nil {
+	mono_font := #load("fonts/JetBrainsMono-Medium.ttf")
+	if ui.init(&app.ui, regular_font, semibold_font, mono_font, ui.DarkTheme) != nil {
 		panic("Failed to allocate the UI")
 	}
 	player_init(&app.player)
@@ -68,6 +75,10 @@ app_update_and_render :: proc(
 		mouse              = app_input.mouse_position,
 		mouse_down         = button_is_down(app_input.mouse_left),
 		mouse_pressed      = button_is_pressed(app_input.mouse_left),
+		mouse_clicks       = app_input.mouse_clicks,
+		keys               = app_input.keys,
+		modifiers          = app_input.modifiers,
+		window_focused     = app_input.window_focused,
 		scroll             = {app_input.mouse_pan_delta, app_input.mouse_scroll_delta},
 		time               = app_input.time,
 		scroll_bars_always = system_always_shows_scroll_bars(),

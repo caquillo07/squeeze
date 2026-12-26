@@ -30,7 +30,7 @@ ScrollBarMargin :: 3 // to the edges of the view
 //
 // s is also what names the bar, so it has to stay where it is in memory.
 begin_scroll :: proc(c: ^Context, view: Rect, padding: f32, s: ^Scroll) -> Rect {
-	Unbounded :: 100_000
+	Unbounded :: 1e9 // positions stay exact up to 16 million
 	overflow := max(s.content_height - rect_size(view).y, 0)
 	if rect_contains(view, c.input.mouse) && c.input.scroll.y != 0 {
 		s.offset -= c.input.scroll.y * 24
