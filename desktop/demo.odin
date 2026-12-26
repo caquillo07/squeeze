@@ -7,13 +7,14 @@ import "core:fmt"
 // one and call it from app_update_and_render instead.
 
 Demo :: struct {
-	list:     ui.Panel,
-	colors:   ui.Panel,
-	shapes:   ui.Panel,
-	selected: int, // row of the list
-	clicks:   int,
-	on:       bool,
-	amount:   f64,
+	list:               ui.Panel,
+	colors:             ui.Panel,
+	shapes:             ui.Panel,
+	selected:           int, // row of the list
+	clicks:             int,
+	on:                 bool,
+	amount:             f64,
+	scroll_bars_always: bool, // even if the system says otherwise
 }
 
 SectionGap :: 24
@@ -121,6 +122,9 @@ demo_colors :: proc(c: ^ui.Context, d: ^Demo, panel: ui.Rect) {
 		{"control_held", c.theme.control_held},
 		{"knob", c.theme.knob},
 		{"separator", c.theme.separator},
+		{"scroll_bar", c.theme.scroll_bar},
+		{"scroll_bar_hot", c.theme.scroll_bar_hot},
+		{"scroll_track", c.theme.scroll_track},
 		{"shadow", c.theme.shadow},
 		{"text", c.theme.text},
 		{"text_dim", c.theme.text_dim},
@@ -166,7 +170,9 @@ demo_components :: proc(c: ^ui.Context, d: ^Demo, r: ui.Rect) {
 	ui.draw_text(c, row, .Body, c.theme.text, "Drag the edge of a panel")
 
 	row = demo_component_row(c, &area, "begin_scroll")
-	ui.draw_text(c, row, .Body, c.theme.text, "Scroll the list")
+	ui.toggle(c, ui.id("scroll_bars"), ui.rect_centered(ui.cut_left(&row, 36), {36, 20}), &d.scroll_bars_always)
+	ui.cut_left(&row, 12)
+	ui.draw_text(c, row, .Body, c.theme.text, "Always show scroll bars")
 
 	row = demo_component_row(c, &area, "interact")
 	ui.draw_text(c, row, .Body, c.theme.text, fmt.tprintf("Row %d is selected", d.selected + 1))

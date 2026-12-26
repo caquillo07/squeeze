@@ -102,28 +102,98 @@ slider_follows_the_mouse_past_its_ends :: proc(t: ^testing.T) {
 	testing.expect_value(t, value, 0)
 }
 
+TestView :: Rect{{0, 0}, {100, 100}}
+
+// One frame with content of 250 in a view of 100.
+@(private = "file")
+scroll_frame :: proc(c: ^Context, s: ^Scroll, input: Input) -> (content: Rect, frame: Frame) {
+	begin(c, input, TestSize, 1, 1.0 / 60.0)
+	content = begin_scroll(c, TestView, 5, s)
+	rest := content
+	cut_top(&rest, 250)
+	end_scroll(c, TestView, s, rest)
+	return content, end(c)
+}
+
 @(test)
 scroll_stops_at_the_end_of_its_content :: proc(t: ^testing.T) {
 	c := test_context()
-	view := Rect{{0, 0}, {100, 100}}
 	s: Scroll
-	scroll_frame :: proc(c: ^Context, view: Rect, s: ^Scroll, wheel: f32) -> Frame {
-		begin(c, {mouse = {50, 50}, scroll = {0, wheel}}, TestSize, 1, 0.01)
-		area := begin_scroll(c, view, 0, s)
-		cut_top(&area, 250)
-		end_scroll(c, view, s, area)
-		return end(c)
-	}
 	// The first frame only measures, so it has to ask for a second one.
-	frame := scroll_frame(c, view, &s, 0)
+	_, frame := scroll_frame(c, &s, {mouse = {50, 50}})
 	testing.expect_value(t, s.content_height, 250)
 	testing.expect_value(t, frame.wake_after, Maybe(f64)(0))
-
-	scroll_frame(c, view, &s, -1000)
-	testing.expect_value(t, s.offset, 150)
-	frame = scroll_frame(c, view, &s, 1000)
-	testing.expect_value(t, s.offset, 0)
+	_, frame = scroll_frame(c, &s, {mouse = {50, 50}})
 	testing.expect_value(t, frame.wake_after, nil)
+
+	scroll_frame(c, &s, {mouse = {50, 50}, scroll = {0, -1000}})
+	testing.expect_value(t, s.offset, 150)
+	scroll_frame(c, &s, {mouse = {50, 50}, scroll = {0, 1000}})
+	testing.expect_value(t, s.offset, 0)
+}
+
+@(test)
+scroll_bar_fades_and_lets_the_app_sleep :: proc(t: ^testing.T) {
+	c := test_context()
+	s: Scroll
+	scroll_frame(c, &s, {mouse = {50, 50}})
+	testing.expect(t, !s.visible, "the bar is there before anything scrolls")
+
+	input := Input {
+		mouse  = {50, 50},
+		scroll = {0, -1},
+	}
+	_, frame := scroll_frame(c, &s, input)
+	testing.expect(t, s.visible)
+	input.scroll = {}
+	frames := 0
+	for frame.wake_after != nil && frames < 120 {
+		input.time += max(frame.wake_after.?, 1.0 / 60.0)
+		_, frame = scroll_frame(c, &s, input)
+		frames += 1
+	}
+	testing.expect(t, !s.visible, "the bar never goes away")
+	testing.expect(t, frames < 60, "the app draws all the time while the bar is there")
+}
+
+@(test)
+scroll_bar_drags_and_pages :: proc(t: ^testing.T) {
+	c := test_context()
+	s: Scroll
+	scroll_frame(c, &s, {mouse = {50, 50}})
+	scroll_frame(c, &s, {mouse = {50, 50}, scroll = {0, 1}}) // makes it visible
+	scroll_frame(c, &s, {mouse = {50, 50}})
+
+	// Down on the bar, then far past the end and back to where it was.
+	scroll_frame(c, &s, {mouse = {94, 10}, mouse_down = true, mouse_pressed = true})
+	testing.expect_value(t, s.offset, 0)
+	scroll_frame(c, &s, {mouse = {94, 900}, mouse_down = true})
+	testing.expect_value(t, s.offset, 150)
+	scroll_frame(c, &s, {mouse = {94, 10}, mouse_down = true})
+	testing.expect(t, abs(s.offset) < 0.01)
+	scroll_frame(c, &s, {mouse = {94, 10}})
+
+	// Below the bar.
+	scroll_frame(c, &s, {mouse = {94, 90}, mouse_down = true, mouse_pressed = true})
+	testing.expect(t, abs(s.offset - 100) < 0.01)
+}
+
+@(test)
+scroll_bar_takes_room_when_it_is_always_there :: proc(t: ^testing.T) {
+	c := test_context()
+	s: Scroll
+	input := Input {
+		mouse              = Outside,
+		scroll_bars_always = true,
+	}
+	scroll_frame(c, &s, input)
+	content, frame := scroll_frame(c, &s, input)
+	testing.expect_value(t, content.max.x, TestView.max.x - ScrollBarArea)
+	testing.expect(t, s.visible)
+	testing.expect_value(t, frame.wake_after, nil)
+
+	content, _ = scroll_frame(c, &s, {mouse = Outside})
+	testing.expect_value(t, content.max.x, TestView.max.x - 5)
 }
 
 @(test)

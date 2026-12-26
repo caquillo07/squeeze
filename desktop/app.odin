@@ -62,10 +62,12 @@ app_update_and_render :: proc(
 	window_scale: f32,
 ) -> ui.Frame {
 	ui_input := ui.Input {
-		mouse         = app_input.mouse_position,
-		mouse_down    = button_is_down(app_input.mouse_left),
-		mouse_pressed = button_is_pressed(app_input.mouse_left),
-		scroll        = {app_input.mouse_pan_delta, app_input.mouse_scroll_delta},
+		mouse              = app_input.mouse_position,
+		mouse_down         = button_is_down(app_input.mouse_left),
+		mouse_pressed      = button_is_pressed(app_input.mouse_left),
+		scroll             = {app_input.mouse_pan_delta, app_input.mouse_scroll_delta},
+		time               = app_input.time,
+		scroll_bars_always = system_always_shows_scroll_bars() || app.demo.scroll_bars_always,
 	}
 	ui.begin(&app.ui, ui_input, window_size, window_scale, dt)
 	demo_screen(&app.ui, &app.demo)

@@ -14,7 +14,8 @@ app code ──► components ──► draw_* and interact ──► ui.Frame �
 | `draw.odin` | `Rect_Instance`, the one struct that draws everything |
 | `text.odin` | Text styles, glyph baking, `draw_text` |
 | `ui.odin` | `begin`, `end`, `interact`, `animate` |
-| `components.odin` | Button, toggle, slider, splitter, scroll |
+| `components.odin` | Button, toggle, slider, splitter |
+| `scroll.odin` | Scrolling content, and its scroll bar |
 | `panels.odin` | Side panels that open, close and resize, and their buttons |
 | `theme.odin` | Colors |
 
@@ -87,6 +88,5 @@ and draw `count` instances from `first`, four vertices each. The two shaders in
 
 ## Not here
 
-Content-sized layout, text input, scroll bars that can be dragged, keyboard focus, text shaping and kerning,
-characters outside the list in `text.odin`, blur, and accessibility. Each waits for a screen
-that needs it.
+Content-sized layout, text input, keyboard focus, text shaping and kerning, characters
+outside the list in `text.odin`, blur, and accessibility. Each waits for a screen that needs it.

@@ -25,7 +25,7 @@ Context :: struct {
 	animations:      [MaxAnimations]Animation,
 	animation_count: int,
 	frame_index:     u64,
-	wants_frame:     bool,
+	wake_after:      Maybe(f64), // for the Frame
 
 	// Drawing
 	rects:           []Rect_Instance,
@@ -48,10 +48,14 @@ Context :: struct {
 
 // What happened since the last frame. The app fills it from its window library.
 Input :: struct {
-	mouse:         Vec2, // logical units; far outside the window when the mouse left it
-	mouse_down:    bool, // held now
-	mouse_pressed: bool, // went down since the last frame, even if it is up again
-	scroll:        Vec2, // x: positive moves the view right. y: positive moves it up
+	mouse:              Vec2, // logical units; far outside the window when the mouse left it
+	mouse_down:         bool, // held now
+	mouse_pressed:      bool, // went down since the last frame, even if it is up again
+	scroll:             Vec2, // x: positive moves the view right. y: positive moves it up
+	time:               f64, // seconds, counting from anywhere
+
+	// The system's setting. Without it they only show up while scrolling.
+	scroll_bars_always: bool,
 }
 
 Cursor :: enum {
@@ -101,7 +105,7 @@ begin :: proc(c: ^Context, input: Input, size: Vec2, scale: f32, dt: f64) {
 	c.scale = scale
 	c.dt = f32(dt)
 	c.frame_index += 1
-	c.wants_frame = false
+	c.wake_after = nil
 
 	c.hot = 0
 	c.cursor = .Arrow
@@ -142,17 +146,16 @@ end :: proc(c: ^Context) -> Frame {
 		atlas         = c.atlas,
 		atlas_version = c.atlas_version,
 		cursor        = c.cursor,
-	}
-	if c.wants_frame {
-		frame.wake_after = 0
+		wake_after    = c.wake_after,
 	}
 	return frame
 }
 
 // Asks for another frame right after this one. Call it when something changed after the
-// part of the screen that shows it was already drawn.
-request_frame :: proc(c: ^Context) {
-	c.wants_frame = true
+// part of the screen that shows it was already drawn. With a number of seconds, asks for one
+// after that long, for something that goes away by itself.
+request_frame :: proc(c: ^Context, after: f64 = 0) {
+	c.wake_after = min(after, c.wake_after.? or_else after)
 }
 
 // ── Interaction ─────────────────────────────
@@ -211,7 +214,7 @@ interact :: proc(c: ^Context, id: Id, r: Rect, cursor: Cursor = .Arrow) -> Signa
 
 // ── Animation ───────────────────────────────
 
-MaxAnimations :: 64
+MaxAnimations :: 128
 
 Animation :: struct {
 	id:          Id,
