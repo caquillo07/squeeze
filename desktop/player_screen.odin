@@ -37,59 +37,18 @@ player_screen :: proc(c: ^ui.Context, p: ^Player) {
 	ui.draw_rect(c, ui.cut_top(&screen, 1), c.theme.separator)
 
 	// Splitters go first: their grab area reaches over the panels on both sides.
-	if timeline, visible := cut_panel(c, &screen, "timeline", &p.timeline, .Bottom, 150, 420); visible {
+	if timeline, visible := ui.cut_panel(c, &screen, "timeline", &p.timeline, .Bottom, 150, 420); visible {
 		timeline_draw(c, p, timeline)
 	}
-	if inspector, visible := cut_panel(c, &screen, "inspector", &p.inspector, .Left, 210, 380); visible {
+	if inspector, visible := ui.cut_panel(c, &screen, "inspector", &p.inspector, .Left, 210, 380); visible {
 		inspector_draw(c, p, inspector)
 	}
-	if scopes, visible := cut_panel(c, &screen, "scopes", &p.scopes_panel, .Right, 210, 420); visible {
+	if scopes, visible := ui.cut_panel(c, &screen, "scopes", &p.scopes_panel, .Right, 210, 420); visible {
 		scopes_draw(c, p, scopes)
 	}
 
 	transport_draw(c, p, ui.cut_bottom(&screen, TransportHeight))
 	video_draw(c, p, screen)
-}
-
-// Cuts a resizable panel and its splitter off one side of the screen. While it opens or
-// closes, the panel slides: its content keeps the full size and is clipped.
-cut_panel :: proc(
-	c: ^ui.Context,
-	screen: ^ui.Rect,
-	name: string,
-	panel: ^Panel,
-	side: ui.Side,
-	low, high: f32,
-) -> (
-	content: ui.Rect,
-	visible: bool,
-) {
-	openness := ui.animate(c, ui.id(name), 1 if panel.open else 0)
-	if openness == 0 {
-		return {}, false
-	}
-	shown := math.round(panel.size * openness)
-	strip, edge: ui.Rect
-	switch side {
-	case .Left:
-		strip = ui.cut_left(screen, shown)
-		edge = ui.cut_left(screen, 1)
-		content = strip
-		content.min.x = content.max.x - panel.size
-	case .Right:
-		strip = ui.cut_right(screen, shown)
-		edge = ui.cut_right(screen, 1)
-		content = strip
-		content.max.x = content.min.x + panel.size
-	case .Bottom:
-		strip = ui.cut_bottom(screen, shown)
-		edge = ui.cut_bottom(screen, 1)
-		content = strip
-		content.max.y = content.min.y + panel.size
-	}
-	ui.splitter(c, ui.id(name, 1), edge, side, &panel.size, low, high)
-	ui.draw_rect(c, strip, c.theme.panel)
-	return content, true
 }
 
 // ── Toolbar ─────────────────────────────────
@@ -99,9 +58,9 @@ toolbar_draw :: proc(c: ^ui.Context, p: ^Player, area: ui.Rect) {
 	bar := ui.rect_inset(area, {PanelPadding, 0})
 
 	// Panel switches sit on the right, in the same order as the panels.
-	toolbar_panel_button(c, "show_scopes", ui.cut_right(&bar, 28), .Right, &p.scopes_panel.open)
-	toolbar_panel_button(c, "show_timeline", ui.cut_right(&bar, 28), .Bottom, &p.timeline.open)
-	toolbar_panel_button(c, "show_inspector", ui.cut_right(&bar, 28), .Left, &p.inspector.open)
+	ui.panel_button(c, ui.id("show_scopes"), ui.cut_right(&bar, 28), .Right, &p.scopes_panel.open)
+	ui.panel_button(c, ui.id("show_timeline"), ui.cut_right(&bar, 28), .Bottom, &p.timeline.open)
+	ui.panel_button(c, ui.id("show_inspector"), ui.cut_right(&bar, 28), .Left, &p.inspector.open)
 	ui.cut_right(&bar, 12)
 	// The one real measurement on this screen. It stands still when the app sleeps.
 	drawn := fmt.tprintf("%d frames drawn", c.frame_index)
@@ -115,33 +74,6 @@ toolbar_draw :: proc(c: ^ui.Context, p: ^Player, area: ui.Rect) {
 	badge = ui.rect_centered(badge, {ui.rect_size(badge).x, 16})
 	ui.draw_rect(c, badge, ui.with_alpha(FakeDataColor, 0.16), 4)
 	ui.draw_text(c, badge, .Caption, FakeDataColor, badge_text, .Center)
-}
-
-// A small picture of the window with one side filled in.
-toolbar_panel_button :: proc(c: ^ui.Context, name: string, r: ui.Rect, side: ui.Side, open: ^bool) {
-	button_rect := ui.rect_centered(r, {26, 24})
-	id := ui.id(name)
-	s := ui.interact(c, id, button_rect)
-	if s.clicked {
-		open^ = !open^
-	}
-	hover := ui.animate(c, id, 1 if s.hovered else 0)
-	ui.draw_rect(c, button_rect, ui.with_alpha(c.theme.control, hover), 5)
-
-	color := c.theme.accent if open^ else c.theme.text_dim
-	icon := ui.rect_centered(button_rect, {16, 12})
-	ui.draw_border(c, icon, color, 2.5)
-	inside := ui.rect_inset(icon, {2, 2})
-	pane: ui.Rect
-	switch side {
-	case .Left:
-		pane = ui.cut_left(&inside, 4)
-	case .Right:
-		pane = ui.cut_right(&inside, 4)
-	case .Bottom:
-		pane = ui.cut_bottom(&inside, 3)
-	}
-	ui.draw_rect(c, pane, color, 0.5)
 }
 
 // ── Video ───────────────────────────────────

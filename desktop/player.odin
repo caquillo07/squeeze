@@ -24,21 +24,15 @@ Player :: struct {
 	history:         Pipeline_History,
 
 	// Screen
-	inspector:       Panel,
-	scopes_panel:    Panel,
-	timeline:        Panel,
+	inspector:       ui.Panel,
+	scopes_panel:    ui.Panel,
+	timeline:        ui.Panel,
 	view_start:      f64, // seconds at the left edge of the timeline
 	view_seconds:    f64, // seconds the timeline shows
 	view_position:   f64, // the position the timeline last made room for
 	now:             f64, // App_Input.time of this frame
 	copied:          ui.Id, // inspector row that was just copied
 	copied_until:    f64, // App_Input.time at which the row stops saying so
-}
-
-Panel :: struct {
-	size:   f32, // width or height when open
-	open:   bool,
-	scroll: ui.Scroll,
 }
 
 player_init :: proc(p: ^Player) {
