@@ -2,21 +2,33 @@ package main
 
 import "../core/ui"
 import "core:fmt"
+import vmem "core:mem/virtual"
 import "core:strings"
 
 // A code editor screen, to see how far the UI library gets. The file tree
-// (editor_tree.odin) and the text (editor_view.odin) are real. Everything around them is
-// made up, except for names and the numbers in the status bar that come from the open file.
-// Nothing is ever written to disk.
+// (editor_tree.odin), the text (editor_view.odin) and saving it (editor_files.odin) are real.
+// Everything around them is made up, except for names and the numbers in the status bar that
+// come from the open file.
 
 Editor :: struct {
-	tree:       Tree,
-	tree_open:  bool,
-	tree_width: f32,
-	document:   ^Document, // on screen; nil before the first file
-	changed:    [dynamic]^Document, // left with edits in them; they come back when opened again
-	symbols:    Symbols, // see editor_symbols.odin
-	vim:        Vim, // see editor_vim.odin
+	tree:          Tree,
+	tree_open:     bool,
+	tree_width:    f32,
+	document:      ^Document, // on screen; nil before the first file
+	documents:     [dynamic]^Document, // that one, and those that were left without saving
+	symbols:       Symbols, // see editor_symbols.odin
+	vim:           Vim, // see editor_vim.odin
+	watch:         ^File_Watch, // of the documents
+	was_focused:   bool, // the window
+
+	// Said in the status bar.
+	message:       string,
+	message_arena: vmem.Arena,
+	message_until: f64, // Input.time
+
+	// Until then, asking once more to quit or to close a document drops what is not saved.
+	quit_until:    f64,
+	close_until:   f64,
 }
 
 EditorTheme :: ui.Theme {
@@ -49,6 +61,7 @@ editor_init :: proc(e: ^Editor, folder: string) {
 	e.tree_open = true
 	e.tree_width = 344
 	symbols_init(&e.symbols, folder)
+	e.watch = file_watch_start(wake_app)
 }
 
 editor_open_file :: proc(e: ^Editor, path: string) {
@@ -57,23 +70,35 @@ editor_open_file :: proc(e: ^Editor, path: string) {
 			return
 		}
 		vim_reset(&e.vim, e.document)
-		if document_is_changed(e.document) {
+		if document_is_unsaved(e.document) {
 			symbols_index_document(&e.symbols, e.document)
-			append(&e.changed, e.document)
 		} else {
-			symbols_forget_document(&e.symbols, e.document)
-			document_close(e.document)
+			editor_close_document(e, e.document)
 		}
 	}
-	for d, i in e.changed {
+	for d in e.documents {
 		if d.path == path {
 			e.document = d
-			unordered_remove(&e.changed, i)
 			return
 		}
 	}
 	e.document = document_open(path)
+	append(&e.documents, e.document)
 	symbols_index_document(&e.symbols, e.document)
+}
+
+editor_close_document :: proc(e: ^Editor, d: ^Document) {
+	for other, i in e.documents {
+		if other == d {
+			ordered_remove(&e.documents, i)
+			break
+		}
+	}
+	if e.document == d {
+		vim_reset(&e.vim, d)
+		e.document = nil
+	}
+	editor_forget_document(e, d)
 }
 
 editor_screen :: proc(c: ^ui.Context, e: ^Editor) {
@@ -81,6 +106,7 @@ editor_screen :: proc(c: ^ui.Context, e: ^Editor) {
 		ui.take_focus(c, ui.id(TreeId))
 	}
 
+	editor_update_files(c, e)
 	symbols_update(c, e)
 
 	// While the panel for symbols is open, the mouse is only there for the panel.
@@ -138,7 +164,7 @@ editor_tree_panel :: proc(c: ^ui.Context, e: ^Editor, area: ui.Rect) -> (clicked
 	ui.draw_text(c, header, .Strong, c.theme.text, "Project")
 	arrow := ui.Vec2{header.min.x + ui.text_width(c, .Strong, "Project") + 11, ui.rect_center(header).y}
 	draw_icon(c, .Chevron_Down, arrow, c.theme.text)
-	return tree_view(c, &e.tree, rest)
+	return tree_view(c, &e.tree, rest, e.documents[:])
 }
 
 @(private = "file")
@@ -158,11 +184,14 @@ editor_text_panel :: proc(c: ^ui.Context, e: ^Editor, area: ui.Rect) {
 		return
 	}
 	if editor_tab(c, d, header) {
-		// Closing the tab forgets the edits.
-		vim_reset(&e.vim, d)
-		symbols_forget_document(&e.symbols, d)
-		document_close(d)
-		e.document = nil
+		if document_is_unsaved(d) && c.input.time >= e.close_until {
+			e.close_until = c.input.time + ConfirmSeconds
+			editor_say(e, c.input.time, fmt.tprintf("%s is not saved. Close it again to lose the changes", d.name))
+			ui.request_frame(c)
+			return
+		}
+		e.close_until = 0
+		editor_close_document(e, d)
 		ui.take_focus(c, ui.id(TreeId))
 		ui.request_frame(c)
 		return
@@ -176,8 +205,16 @@ editor_text_panel :: proc(c: ^ui.Context, e: ^Editor, area: ui.Rect) {
 	if document_view(c, d, &e.vim, rest) {
 		editor_go_to_definition(c, e)
 	}
+	if e.vim.wants_save {
+		e.vim.wants_save = false
+		d.disk.wants_save = true
+		ui.request_frame(c)
+	}
 	draw_icon(c, .Check, {rest.max.x - 13, rest.min.y + 14}, {89, 158, 94, 255})
 }
+
+// Of the dot in the tab, and of the name in the tree.
+UnsavedColor :: ui.Color{116, 173, 233, 255}
 
 // Returns true when it was closed.
 @(private = "file")
@@ -198,8 +235,8 @@ editor_tab :: proc(c: ^ui.Context, d: ^Document, header: ui.Rect) -> bool {
 		ui.draw_rect(c, button, c.theme.control_hot, 4)
 	}
 	center := ui.rect_center(button)
-	if document_is_changed(d) && !s.hovered {
-		ui.draw_rect(c, {center - 3.5, center + 3.5}, {116, 173, 233, 255}, 3.5) // changed
+	if document_is_unsaved(d) && !s.hovered {
+		ui.draw_rect(c, {center - 3.5, center + 3.5}, UnsavedColor, 3.5)
 	} else {
 		draw_icon(c, .Close, center, c.theme.text_dim)
 	}
@@ -352,7 +389,7 @@ editor_status :: proc(c: ^ui.Context, e: ^Editor, area: ui.Rect) {
 			append(&items, fmt.tprintf("%d selected", high - low))
 		}
 		append(&items, fmt.tprintf("%d:%d", line, document_column_at(d, d.caret) + 1))
-		append(&items, "CRLF" if d.is_crlf else "LF", "UTF-8", "Tab")
+		append(&items, "CRLF" if d.disk.is_crlf else "LF", "UTF-8", "Tab")
 	}
 	#reverse for item in items {
 		ui.cut_right(&bar, 16)
@@ -361,8 +398,8 @@ editor_status :: proc(c: ^ui.Context, e: ^Editor, area: ui.Rect) {
 	ui.cut_right(&bar, 16)
 	blame := "Blame: you, 2 hours ago"
 	blame_color := color
-	if left := e.symbols.message_until - c.input.time; left > 0 {
-		blame, blame_color = e.symbols.message, c.theme.text
+	if left := e.message_until - c.input.time; left > 0 {
+		blame, blame_color = e.message, c.theme.text
 		ui.request_frame(c, left)
 	}
 	blame_width := ui.text_width(c, .Body, blame)

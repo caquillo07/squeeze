@@ -163,7 +163,7 @@ check-desktop: build-shim prepare-sdl build-shaders
 run-desktop folder=".": build-desktop
     ./build/squeeze-desktop {{quote(folder)}}
 
-# Test the editor without its window: typing, undo, selection, colors
+# Test the editor without its window: typing, undo, saving, other programs that write
 test-editor: build-shim prepare-sdl build-shaders
     #!/usr/bin/env bash
     set -euo pipefail

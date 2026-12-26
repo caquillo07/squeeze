@@ -25,30 +25,32 @@ MaxFileLines :: 500_000 // ui.Scroll is exact up to about 700,000
 TabColumns :: 4
 
 Document :: struct {
-	arena:       vmem.Arena, // owns everything below, and the Document itself
-	path:        string,
-	name:        string, // the last part of path
-	problem:     string, // why there is nothing to show; empty for a file that opened
-	is_odin:     bool,
-	is_crlf:     bool, // on disk; in memory a line always ends with \n
-	text:        [dynamic]u8,
-	lines:       [dynamic]Line, // never empty
+	arena:         vmem.Arena, // owns everything below, and the Document itself
+	path:          string,
+	name:          string, // the last part of path
+	problem:       string, // why there is nothing to show; empty for a file that opened
+	is_odin:       bool,
+	text:          [dynamic]u8,
+	lines:         [dynamic]Line, // never empty
+	is_changed:    bool, // text is not disk.text
+	has_conflicts: bool, // or had: see document_conflicts
+	disk:          Document_Disk, // see editor_files.odin
 
 	// The selection is between the two, and empty when they are equal.
-	caret:       int,
-	anchor:      int, // the end that stays
-	goal_column: int, // where up and down try to stay; -1 is the caret's own column
-	selecting:   Selecting,
+	caret:         int,
+	anchor:        int, // the end that stays
+	goal_column:   int, // where up and down try to stay; -1 is the caret's own column
+	selecting:     Selecting,
 
 	// Undo. Edits before edits_done are in the text, the ones after it can be redone.
-	edits:       [dynamic]Edit,
-	edits_done:  int,
-	edit_text:   [dynamic]u8, // what the edits took out and put in
-	last_edit:   Edit_Kind, // None after anything else happened
-	undo_from:   int, // edits from here on are undone together; -1 when nothing groups them
+	edits:         [dynamic]Edit,
+	edits_done:    int,
+	edit_text:     [dynamic]u8, // what the edits took out and put in
+	last_edit:     Edit_Kind, // None after anything else happened
+	undo_from:     int, // edits from here on are undone together; -1 when nothing groups them
 
 	// How it was left on screen. See editor_view.odin.
-	view:        Document_View,
+	view:          Document_View,
 }
 
 // What the caret and the anchor select. Only Vim's visual modes use the last two, see
@@ -72,6 +74,7 @@ Edit :: struct {
 	caret:    int, // before the edit
 	anchor:   int,
 	joined:   bool, // undone and redone together with the edit before it
+	outside:  bool, // made by another program
 }
 
 Edit_Kind :: enum {
@@ -86,28 +89,20 @@ Edit_Kind :: enum {
 // Always returns a document. When the file can't be shown, its problem says why.
 document_open :: proc(path: string) -> ^Document {
 	d := document_new(path)
-	info, stat_error := os.stat(path, context.temp_allocator)
-	if stat_error != nil {
-		d.problem = "This file can't be read."
-		return d
-	}
-	if info.type != .Regular {
-		// Reading a pipe or a device could wait forever.
+	data, stamp, error := disk_read(path)
+	d.disk.stamp = stamp
+	#partial switch error {
+	case .None:
+		document_load(d, data)
+	case .Not_Regular:
 		d.problem = "This is not a regular file."
-		return d
-	}
-	if info.size > MaxFileBytes {
-		size := format_bytes(uint(info.size))
+	case .Too_Large:
+		size := format_bytes(uint(stamp.size))
 		allocator := vmem.arena_allocator(&d.arena)
 		d.problem = fmt.aprintf("This file is too large to open here: %s.", size, allocator = allocator)
-		return d
-	}
-	data, read_error := os.read_entire_file(path, context.temp_allocator)
-	if read_error != nil {
+	case:
 		d.problem = "This file can't be read."
-		return d
 	}
-	document_load(d, data)
 	return d
 }
 
@@ -126,6 +121,7 @@ document_new :: proc(path: string) -> ^Document {
 	d.lines = make([dynamic]Line, allocator)
 	d.edits = make([dynamic]Edit, allocator)
 	d.edit_text = make([dynamic]u8, allocator)
+	d.disk.text = make([dynamic]u8, allocator)
 	append(&d.lines, Line{})
 	return d
 }
@@ -136,24 +132,34 @@ document_close :: proc(d: ^Document) {
 }
 
 document_load :: proc(d: ^Document, data: []u8) {
-	if bytes.index_byte(data, 0) >= 0 {
-		d.problem = "This is a binary file."
+	text, is_crlf, problem := text_of_file(data)
+	if problem != "" {
+		d.problem = problem
 		return
 	}
-	if bytes.count(data, {'\n'}) >= MaxFileLines {
-		d.problem = "This file has too many lines to open here."
-		return
-	}
-	first_line := bytes.index_byte(data, '\n')
-	d.is_crlf = first_line > 0 && data[first_line - 1] == '\r'
-
+	d.disk.is_crlf = is_crlf
 	SpaceToType :: 64 * 1024 // so the first key doesn't already grow it
-	reserve(&d.text, len(data) + SpaceToType)
-	text := without_carriage_returns(string(data))
+	reserve(&d.text, len(text) + SpaceToType)
 	document_splice(d, 0, 0, text)
+	append(&d.disk.text, text)
 }
 
-// Lines end with \n in memory, whatever the file or the clipboard has.
+// Lines end with \n in memory. A file where they all end with \r\n gets those back when it's saved.
+// In one that has both, the \r stays in the text: otherwise saving would change lines that nobody
+// touched.
+text_of_file :: proc(data: []u8) -> (text: string, is_crlf: bool, problem: string) {
+	if bytes.index_byte(data, 0) >= 0 {
+		return "", false, "This is a binary file."
+	}
+	lines := bytes.count(data, {'\n'})
+	if lines >= MaxFileLines {
+		return "", false, "This file has too many lines to open here."
+	}
+	is_crlf = lines > 0 && bytes.count(data, {'\r', '\n'}) == lines
+	return without_carriage_returns(string(data)) if is_crlf else string(data), is_crlf, ""
+}
+
+// For text that has to be like the rest in memory, whatever the file or the clipboard has.
 without_carriage_returns :: proc(text: string) -> string {
 	result, _ := strings.replace_all(text, "\r\n", "\n", context.temp_allocator)
 	return result
@@ -161,11 +167,10 @@ without_carriage_returns :: proc(text: string) -> string {
 
 // ── Editing ─────────────────────────────────
 
-document_is_changed :: proc(d: ^Document) -> bool {
-	return d.edits_done > 0
-}
+// What was typed here goes through document_replace. What another program changed goes through
+// document_take_changes. Nothing else changes the text, apart from undoing one of these.
 
-// Every edit goes through here: takes out low to high, puts text there, leaves the caret
+// Every edit of the user goes through here: takes out low to high, puts text there, leaves the caret
 // after it, and remembers how to undo that. text must not point into the document.
 document_replace :: proc(d: ^Document, low, high: int, text: string, kind: Edit_Kind) {
 	if low == high && len(text) == 0 {
@@ -203,6 +208,7 @@ document_replace :: proc(d: ^Document, low, high: int, text: string, kind: Edit_
 	d.edits_done += 1
 
 	document_splice(d, low, high, text)
+	document_compare_with_disk(d)
 	document_move(d, low + len(text), false)
 	d.last_edit = kind
 }
@@ -212,13 +218,16 @@ document_undo :: proc(d: ^Document) {
 		d.edits_done -= 1
 		edit := d.edits[d.edits_done]
 		removed := string(d.edit_text[edit.text:][:edit.removed])
-		document_splice(d, edit.at, edit.at + edit.inserted, removed)
-		document_move(d, edit.anchor, false)
-		document_move(d, edit.caret, true)
+		document_undo_or_redo(d, edit, {edit.at, edit.at + edit.inserted, removed})
+		if !edit.outside {
+			document_move(d, edit.anchor, false)
+			document_move(d, edit.caret, true)
+		}
 		if !edit.joined {
 			break
 		}
 	}
+	document_compare_with_disk(d)
 }
 
 document_redo :: proc(d: ^Document) {
@@ -226,14 +235,156 @@ document_redo :: proc(d: ^Document) {
 		edit := d.edits[d.edits_done]
 		d.edits_done += 1
 		inserted := string(d.edit_text[edit.text + edit.removed:][:edit.inserted])
-		document_splice(d, edit.at, edit.at + edit.removed, inserted)
-		document_move(d, edit.at + edit.inserted, false)
+		document_undo_or_redo(d, edit, {edit.at, edit.at + edit.removed, inserted})
+		if !edit.outside {
+			document_move(d, edit.at + edit.inserted, false)
+		}
 		next_is_joined := d.edits_done < len(d.edits) && d.edits[d.edits_done].joined
 		if !next_is_joined {
 			break
 		}
 	}
+	document_compare_with_disk(d)
 }
+
+@(private = "file")
+document_undo_or_redo :: proc(d: ^Document, edit: Edit, change: Change) {
+	document_splice(d, change.low, change.high, change.text)
+	if edit.outside {
+		d.caret, d.anchor = place_after(d.caret, change), place_after(d.anchor, change)
+		d.last_edit = .None
+	}
+}
+
+// Goes by the text and not by the edits, so taking a change back by hand counts too.
+document_compare_with_disk :: proc(d: ^Document) {
+	d.is_changed = string(d.text[:]) != string(d.disk.text[:])
+}
+
+// ── Changes from outside ────────────────────
+
+// Puts in what somebody else changed: another program that wrote to the file, and maybe one day
+// an agent that types along. The changes are in order, and their places are in the text as it is
+// now. The caret, the selection and what can be undone stay with the text they were at.
+//
+// Undo is for what the user did. So the history gets rewritten as if a change from outside was
+// there before all of it, and undoing everything leads to what they wrote. See history_take_change
+// for the one case where that can't be.
+document_take_changes :: proc(d: ^Document, changes: []Change) {
+	if len(changes) == 0 {
+		return
+	}
+	// From the last to the first, so the places of the ones that are left stay right.
+	#reverse for change in changes {
+		history_take_change(d, change)
+		d.caret, d.anchor = place_after(d.caret, change), place_after(d.anchor, change)
+	}
+
+	// All of them at once: each splice moves the whole rest of the file.
+	low, high := changes[0].low, changes[len(changes) - 1].high
+	builder := strings.builder_make(context.temp_allocator)
+	at := low
+	for change in changes {
+		strings.write_bytes(&builder, d.text[at:change.low])
+		strings.write_string(&builder, change.text)
+		at = change.high
+	}
+	document_splice(d, low, high, strings.to_string(builder))
+	document_compare_with_disk(d)
+}
+
+// Where a place in the text is after a change.
+place_after :: proc(place: int, change: Change) -> int {
+	if place == change.low && place == change.high && strings.has_prefix(change.text, "\n") {
+		return place // new lines after the last one: the end of that one stays where it is
+	}
+	if place >= change.high {
+		return place + len(change.text) - (change.high - change.low)
+	}
+	if place <= change.low {
+		return place
+	}
+	inside := min(place - change.low, len(change.text))
+	for inside > 0 && inside < len(change.text) && change.text[inside] & 0xC0 == 0x80 {
+		inside -= 1 // not in the middle of a character
+	}
+	return change.low + inside
+}
+
+// Goes back through the edits from the newest one, and works out where the change would have been
+// before each of them. An edit further down in the text moves along with it.
+//
+// Where an edit and the change are about the same text, there is no before. Then the change goes
+// into the history right after that edit, and is undone before it. That is rare: it takes an edit
+// that was saved already, and then another program that writes over it.
+@(private = "file")
+history_take_change :: proc(d: ^Document, change: Change) {
+	growth := len(change.text) - (change.high - change.low)
+
+	// What can be redone comes after the change.
+	ahead := change
+	for i in d.edits_done ..< len(d.edits) {
+		edit := &d.edits[i]
+		edit.caret, edit.anchor = place_after(edit.caret, ahead), place_after(edit.anchor, ahead)
+		if ahead.high <= edit.at {
+			edit.at += growth
+		} else if ahead.low >= edit.at + edit.removed {
+			ahead.low += edit.inserted - edit.removed
+			ahead.high += edit.inserted - edit.removed
+		} else {
+			resize(&d.edit_text, edit.text)
+			resize(&d.edits, i)
+			break
+		}
+	}
+
+	before := change
+	index := d.edits_done
+	for ; index > 0; index -= 1 {
+		edit := &d.edits[index - 1]
+		if before.low >= edit.at + edit.inserted {
+			before.low += edit.removed - edit.inserted
+			before.high += edit.removed - edit.inserted
+		} else if before.high <= edit.at {
+			edit.at += growth
+		} else {
+			break
+		}
+		edit.caret, edit.anchor = place_after(edit.caret, before), place_after(edit.anchor, before)
+	}
+	if index == 0 {
+		return
+	}
+
+	removed := string(d.text[change.low:change.high])
+	outside := Edit {
+		at       = before.low,
+		removed  = len(removed),
+		inserted = len(change.text),
+		text     = d.edits[index].text if index < len(d.edits) else len(d.edit_text),
+		caret    = before.low,
+		anchor   = before.low,
+		outside  = true,
+	}
+	if index < d.edits_done {
+		outside.joined = d.edits[index].joined // in the middle of a few that go together
+	} else {
+		outside.joined = d.undo_from >= 0 && index > d.undo_from
+		d.last_edit = .None
+	}
+	for &edit in d.edits[index:] {
+		edit.text += outside.removed + outside.inserted
+	}
+	inject_at(&d.edit_text, outside.text, removed)
+	inject_at(&d.edit_text, outside.text + outside.removed, change.text)
+	inject_at(&d.edits, index, outside)
+	d.edits_done += 1
+	if d.undo_from >= index {
+		d.undo_from += 1
+	}
+}
+
+// ── The bytes ───────────────────────────────
 
 // Changes the bytes, and brings the lines up to date with them.
 @(private = "file")

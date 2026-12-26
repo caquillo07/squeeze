@@ -22,7 +22,7 @@ import "core:unicode/utf8"
 //
 // Visual mode is not a mode here. It is a document that is selecting characters or lines.
 //
-// Not here: visual block, commands after :, patterns in a search, marks, settings. In a file that
+// Not here: visual block, commands after : except for :w, patterns in a search, marks, settings. In a file that
 // ends with \n, the empty line that the editor shows after it is out of reach, as in Vim.
 
 Vim :: struct {
@@ -46,8 +46,9 @@ Vim :: struct {
 	macro_started:    time.Tick,
 	macro_undo:       int, // len(Document.edit_text) then
 
-	// gd, for the editor.
+	// gd and :w, for the editor.
 	wants_definition: bool,
+	wants_save:       bool,
 }
 
 MaxVimKeys :: 256
@@ -352,7 +353,7 @@ vim_message :: proc(v: ^Vim) -> string {
 	case .Not_Found:
 		return fmt.tprintf("%s not found", v.search.text)
 	case .No_Colon:
-		return "There are no : commands yet"
+		return ":w is the only command yet"
 	}
 	if v.recording != 0 {
 		return fmt.tprintf("recording @%c  %s", v.recording, string(v.keys[:]))
@@ -508,6 +509,10 @@ vim_parse :: proc(keys: string, is_visual: bool) -> (command: Vim_Command, state
 vim_run :: proc(v: ^Vim, d: ^Document, typed_command: Vim_Command) -> bool {
 	command := typed_command
 	if command.key == ':' {
+		if command.text == "w" {
+			v.wants_save = true
+			return true
+		}
 		// Collected anyway, or what comes after it would run as commands.
 		v.problem = .No_Colon
 		return false
@@ -807,7 +812,12 @@ vim_run_operator :: proc(v: ^Vim, d: ^Document, command: Vim_Command) -> bool {
 @(private = "file")
 vim_change_case :: proc(d: ^Document, low, high: int, key: rune) {
 	builder := strings.builder_make(context.temp_allocator)
-	for character in string(d.text[low:high]) {
+	text := string(d.text[low:high])
+	for character, at in text {
+		if character == utf8.RUNE_ERROR && text[at] >= 0x80 && !strings.has_prefix(text[at:], "\ufffd") {
+			strings.write_byte(&builder, text[at]) // not UTF-8, so it stays what it is
+			continue
+		}
 		to_upper := key == 'U' || key == '~' && unicode.is_lower(character)
 		strings.write_rune(&builder, unicode.to_upper(character) if to_upper else unicode.to_lower(character))
 	}

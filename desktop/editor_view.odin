@@ -20,6 +20,7 @@ EditorColors :: struct {
 	background, current_line, selection:    ui.Color,
 	number, current_number, guide, guide_2: ui.Color,
 	caret:                                  ui.Color,
+	ours, ours_edge, theirs, theirs_edge:   ui.Color, // two versions of the same lines
 	tokens:                                 [Token_Kind]ui.Color,
 	brackets:                               [3]ui.Color, // by how deep they are nested
 }
@@ -33,6 +34,10 @@ editor_colors := EditorColors {
 	guide = {60, 64, 71, 255},
 	guide_2 = {97, 99, 104, 255},
 	caret = {206, 208, 214, 255},
+	ours = {43, 53, 73, 255},
+	ours_edge = {52, 69, 101, 255},
+	theirs = {44, 60, 51, 255},
+	theirs_edge = {54, 82, 65, 255},
 	tokens = #partial{
 		.Plain = {172, 178, 190, 255},
 		.Comment = {93, 99, 111, 255},
@@ -52,6 +57,7 @@ Document_View :: struct {
 	scroll:         ui.Scroll,
 	scroll_x:       f32,
 	caret_moved_at: f64, // Input.time; the blinking starts over from here
+	height:         f32, // of the text on screen last frame, in logical units
 	widest_line:    f32, // of the ones on screen last frame, in logical units
 	show_caret:     bool, // the caret jumped: put it well inside the view on the next frame
 }
@@ -68,9 +74,11 @@ document_view :: proc(c: ^ui.Context, d: ^Document, vim: ^Vim, area: ui.Rect) ->
 
 	view := &d.view
 	view_size := ui.rect_size(text_area)
+	view.height = view_size.y
 	lines_per_page := max(int(view_size.y / LineHeight) - 1, 1)
 	for press in ui.focused_keys(c, id) {
-		is_done := vim_key(vim, d, press, lines_per_page)
+		is_pick := press.key == .Enter && .Shortcut in press.modifiers && document_pick_at_caret(d)
+		is_done := is_pick || vim_key(vim, d, press, lines_per_page)
 		if is_done || document_clipboard_key(d, press) || document_key(d, press, lines_per_page) {
 			view.caret_moved_at = c.input.time
 			document_scroll_to_caret(d, view_size, character_width)
@@ -97,6 +105,14 @@ document_view :: proc(c: ^ui.Context, d: ^Document, vim: ^Vim, area: ui.Rect) ->
 		view.scroll.offset = f32(document_line_at(d, d.caret) * LineHeight) - math.round(view_size.y / 3)
 	}
 	content := ui.begin_scroll(c, area, 0, &view.scroll)
+	// On top of the text, so they ask for the mouse first. They are drawn after it.
+	conflicts := document_conflicts(d)
+	buttons_at := ui.Vec2{text_left - view.scroll_x + f32(len(ConflictStart) + 3) * character_width, content.min.y}
+	if conflict, pick, clicked := conflict_buttons_input(c, conflicts, buttons_at); clicked {
+		document_pick(d, conflict, pick)
+		conflicts = document_conflicts(d)
+		view.caret_moved_at = c.input.time
+	}
 	wants_definition = document_mouse(c, d, text_area, content.min.y, text_left, character_width)
 	wants_definition ||= vim.wants_definition
 	vim.wants_definition = false
@@ -111,6 +127,9 @@ document_view :: proc(c: ^ui.Context, d: ^Document, vim: ^Vim, area: ui.Rect) ->
 	if d.caret == d.anchor {
 		top := content.min.y + f32(caret_line * LineHeight)
 		ui.draw_rect(c, {{area.min.x, top}, {area.max.x, top + LineHeight}}, editor_colors.current_line)
+	}
+	for conflict in conflicts {
+		draw_conflict(c, conflict, area, content.min.y)
 	}
 	for line in first ..= last {
 		top := content.min.y + f32(line * LineHeight)
@@ -142,12 +161,92 @@ document_view :: proc(c: ^ui.Context, d: ^Document, vim: ^Vim, area: ui.Rect) ->
 			draw_caret(c, d, origin, character_width)
 		}
 	}
+	draw_conflict_buttons(c, conflicts, buttons_at)
 	ui.pop_clip(c)
 
 	content.min.y += height
 	ui.end_scroll(c, area, &view.scroll, content)
 	return wants_definition
 }
+
+// ── Two versions of the same lines ──────────
+
+// Our lines and theirs each have a color, and the lines around them more of it.
+@(private = "file")
+draw_conflict :: proc(c: ^ui.Context, conflict: Conflict, area: ui.Rect, content_top: f32) {
+	draw_lines :: proc(c: ^ui.Context, area: ui.Rect, content_top: f32, first, end: int, color: ui.Color) {
+		top, bottom := content_top + f32(first * LineHeight), content_top + f32(end * LineHeight)
+		// Far outside of the view, a position is not exact any more.
+		r := ui.rect_intersect({{area.min.x, top}, {area.max.x, bottom}}, area)
+		if ui.rect_size(r).y > 0 {
+			ui.draw_rect(c, r, color)
+		}
+	}
+	draw_lines(c, area, content_top, conflict.start, conflict.start + 1, editor_colors.ours_edge)
+	draw_lines(c, area, content_top, conflict.start + 1, conflict.middle, editor_colors.ours)
+	draw_lines(c, area, content_top, conflict.middle, conflict.middle + 1, editor_colors.background)
+	draw_lines(c, area, content_top, conflict.middle + 1, conflict.end, editor_colors.theirs)
+	draw_lines(c, area, content_top, conflict.end, conflict.end + 1, editor_colors.theirs_edge)
+}
+
+// at is where the text after the line at the start would go, if that were line 0.
+@(private = "file")
+conflict_button :: proc(
+	at: ui.Vec2,
+	conflict: Conflict,
+	pick: Conflict_Pick,
+) -> (
+	id: ui.Id,
+	r: ui.Rect,
+	label: string,
+) {
+	line: int
+	switch pick {
+	case .Ours:
+		line, label = conflict.start, "Keep yours"
+	case .Both:
+		line, label = conflict.middle, "Keep both"
+	case .Theirs:
+		line, label = conflict.end, "Keep theirs"
+	}
+	top := at.y + f32(line * LineHeight)
+	return ui.id("conflict_button", line), {{at.x, top + 2}, {at.x + 96, top + LineHeight - 2}}, label
+}
+
+@(private = "file")
+conflict_buttons_input :: proc(
+	c: ^ui.Context,
+	conflicts: []Conflict,
+	at: ui.Vec2,
+) -> (
+	picked: Conflict,
+	picked_side: Conflict_Pick,
+	is_picked: bool,
+) {
+	for conflict in conflicts {
+		for pick in Conflict_Pick {
+			id, r, _ := conflict_button(at, conflict, pick)
+			if ui.interact(c, id, r).clicked {
+				picked, picked_side, is_picked = conflict, pick, true
+			}
+		}
+	}
+	return picked, picked_side, is_picked
+}
+
+@(private = "file")
+draw_conflict_buttons :: proc(c: ^ui.Context, conflicts: []Conflict, at: ui.Vec2) {
+	for conflict in conflicts {
+		for pick in Conflict_Pick {
+			id, r, label := conflict_button(at, conflict, pick)
+			is_hovered := c.hot == id && (c.active == 0 || c.active == id)
+			ui.draw_rect(c, r, c.theme.control_hot if is_hovered else c.theme.control, 5)
+			ui.draw_text(c, r, .Body, ui.White if is_hovered else c.theme.text, label, .Center)
+		}
+	}
+}
+
+// ── Keys, the mouse and the text ────────────
 
 // Copy, cut and paste. Returns false for any other key.
 @(private = "file")
