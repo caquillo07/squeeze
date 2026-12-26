@@ -95,6 +95,8 @@ definition, and forgets it again right after.
   field, then what's in the brackets. Each file on the way is read from disk, usually one to five.
 - **For `.Fast` it looks at what is around it:** the other side of `==`, the field or parameter it's
   for, the `switch`, the result of the procedure.
+- **The `a` of a color** isn't declared anywhere when `Color :: [4]u8`. It goes to `Color`, which
+  says what it is.
 - **It checks nothing.** So half-typed code is fine, and when it can't tell, it says so.
 
 It costs nothing until then: no memory in the index, and no work while reading or typing. It does

@@ -583,6 +583,9 @@ find_field :: proc(l: ^Lookup, owner: Thing, name: string) -> (spot: Spot, thing
 	}
 	opening, has_fields := body_of(type)
 	if !has_fields {
+		if is_built_in_part(type, name) {
+			return type, type
+		}
 		return {}, {}
 	}
 	l.depth += 1
@@ -618,6 +621,27 @@ find_field :: proc(l: ^Lookup, owner: Thing, name: string) -> (spot: Spot, thing
 		}
 	}
 	return {}, {}
+}
+
+// The x of a vector, the rgb of a color, the allocator of a map. Nobody declared these, so what
+// there is to see is the type that has them.
+@(private = "file")
+is_built_in_part :: proc(type: Thing, name: string) -> bool {
+	text := type.source.text[type.at:]
+	if name == "allocator" {
+		return strings.has_prefix(text, "[dynamic]") || strings.has_prefix(text, "map")
+	}
+	has_no_size :=
+		strings.has_prefix(text, "[]") || strings.has_prefix(text, "[^") || strings.has_prefix(text, "[dynamic")
+	if text[0] != '[' || has_no_size || len(name) == 0 || len(name) > 4 {
+		return false
+	}
+	is_vector, is_color := true, true
+	for i in 0 ..< len(name) {
+		is_vector &&= strings.index_byte("xyzw", name[i]) >= 0
+		is_color &&= strings.index_byte("rgba", name[i]) >= 0
+	}
+	return is_vector || is_color
 }
 
 @(private = "file")
