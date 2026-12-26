@@ -77,6 +77,10 @@ scan_finds_declarations :: proc(t: ^testing.T) {
 		},
 		{"#+private file\npackage a\nA :: 1", "A2c--"},
 		{"#+private\npackage a\nA :: 1\n@(private=\"file\") B :: 1", "A2c- B3c--"},
+		{
+			"#+private file\n@(private=\"package\") A :: 1\nwhen X {\n\t@(private) B :: 1\n\tC :: 1\n}",
+			"A1c- B3c- C4c--",
+		},
 		{"@(private, require_results)\nA :: proc() {}\n@(deprecated=\"is private\")\nB :: proc() {}", "A1p- B3p"},
 		{
 			"@(private=\"file\", default_calling_convention=\"c\")\nforeign x {\n\ta :: proc() ---\n}\nb :: 1",

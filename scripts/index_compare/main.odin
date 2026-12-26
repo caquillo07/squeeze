@@ -93,7 +93,11 @@ compare_file :: proc(totals: ^Totals, scan: ^index.Scan, path: string) {
 		who = .File
 	}
 	imports := 0
-	collect(&expected, &imports, file.decls[:], who)
+	collect(&expected, &imports, file.decls[:], .Public)
+	for &entry in expected {
+		// The compiler goes by the file only when the declaration doesn't say.
+		entry.visibility = who if entry.visibility == .Public else entry.visibility
+	}
 	if imports != len(scan.imports) {
 		fmt.printfln("%s: %d imports, found %d", path, imports, len(scan.imports))
 	}

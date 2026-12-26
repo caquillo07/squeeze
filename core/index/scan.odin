@@ -87,10 +87,12 @@ scan_file :: proc(scan: ^Scan, text: string) {
 		if c.at == len(text) {
 			break
 		}
-		visibility := max(file_visibility, attribute)
+		private := attribute
 		if len(blocks) > 0 {
-			visibility = max(visibility, blocks[len(blocks) - 1])
+			private = max(private, blocks[len(blocks) - 1])
 		}
+		// @(private="package") opens up a declaration in a #+private file.
+		visibility := private if private != .Public else file_visibility
 
 		switch text[c.at] {
 		case '@':
@@ -100,7 +102,7 @@ scan_file :: proc(scan: ^Scan, text: string) {
 		case '{':
 			c.at += 1
 			if len(blocks) < MaxBlocks {
-				append(&blocks, visibility)
+				append(&blocks, private)
 			}
 		case '}':
 			c.at += 1
