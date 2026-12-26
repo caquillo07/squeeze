@@ -16,7 +16,7 @@ app code ──► components ──► draw_* and interact ──► ui.Frame �
 | `ui.odin` | `begin`, `end`, `interact`, `focused_keys`, `animate` |
 | `components.odin` | Button, toggle, slider, splitter |
 | `text_field.odin` | One line of text to type into |
-| `scroll.odin` | Scrolling content, and its scroll bar |
+| `scroll.odin` | Scrolling content down or sideways, and the scroll bars |
 | `panels.odin` | Side panels that open, close and resize, and their buttons |
 | `theme.odin` | Colors |
 

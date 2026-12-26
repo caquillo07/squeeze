@@ -384,7 +384,11 @@ list_files :: proc(s: ^Text_Search, allocator: runtime.Allocator) -> string {
 		"--exclude-standard",
 		"--deduplicate",
 	}
-	state, output, _, error := os.process_exec({command = command}, context.temp_allocator)
+	// From the heap, because this can be megabytes and the temporary memory of a thread stays.
+	heap := runtime.heap_allocator()
+	state, output, errors, error := os.process_exec({command = command}, heap)
+	defer delete(output, heap)
+	defer delete(errors, heap)
 	if error == nil && state.success && len(output) > 0 {
 		return strings.clone(string(output), allocator)
 	}

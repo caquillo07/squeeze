@@ -35,7 +35,7 @@ says from which edit on they belong together.
 | **Select** | `v V`, then motions, objects, `o`, and the operators |
 | **Again** | `.`, counts, `u`, Control+R, `q` and `@` with `a` to `z`, `@@` |
 | **Registers** | `"a` to `"z`, `"A` to add to it, `"0`, `"_`, and `"+` or `"*` for the system clipboard |
-| **View** | `zz zt zb`, Control+D U F B, `gd` for go to definition |
+| **View** | `zz zt zb`, Control+D U F B, `gd` for go to definition, `gt gT` for the [tabs](getting_around.md) |
 
 Shortcuts with Command stay the editor's own in every mode. Control+D, F, R, U and W are only taken
 while Vim is on.
