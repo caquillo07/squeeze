@@ -28,6 +28,7 @@ Run_Stats :: struct {
 	skipped_frames:     u64,
 	// Presented from live_resize_watch, outside the loop; not in any stage but Wait.
 	live_resize_frames: u64,
+	in_live_resize:     bool,
 	loop_started_at:    u64,
 	loop_ended_at:      u64,
 	permanent_arena:    Arena_Stats,
@@ -44,8 +45,6 @@ Run_Info :: struct {
 	sdl_revision:       string,
 	// Renderer/display state is captured when the loop exits, before teardown.
 	renderer_name:      string,
-	vsync:              i32,
-	vsync_known:        bool,
 	display_refresh_hz: f32,
 }
 
@@ -63,7 +62,6 @@ Stage_Stats :: struct {
 // One-off timings, in report order. Parents are listed in lifecycle_parents.
 Lifecycle_Step :: enum {
 	Platform_Startup,
-	Basic_Renderer_Setup,
 	GPU_Device_Setup,
 	GPU_Shader_Setup,
 	GPU_Pipeline_Setup,
@@ -74,23 +72,21 @@ Lifecycle_Step :: enum {
 // Nested steps are included in their parent's time; the report marks them so they
 // are not added twice. Keep in sync with where each step is measured.
 lifecycle_parents := [Lifecycle_Step]Maybe(Lifecycle_Step) {
-	.Platform_Startup     = nil,
-	.Basic_Renderer_Setup = .Platform_Startup,
-	.GPU_Device_Setup     = .Platform_Startup,
-	.GPU_Shader_Setup     = .Platform_Startup,
-	.GPU_Pipeline_Setup   = .Platform_Startup,
-	.App_Setup            = nil,
-	.Platform_Teardown    = nil,
+	.Platform_Startup   = nil,
+	.GPU_Device_Setup   = .Platform_Startup,
+	.GPU_Shader_Setup   = .Platform_Startup,
+	.GPU_Pipeline_Setup = .Platform_Startup,
+	.App_Setup          = nil,
+	.Platform_Teardown  = nil,
 }
 
 lifecycle_names := [Lifecycle_Step]string {
-	.Platform_Startup     = "Platform startup",
-	.Basic_Renderer_Setup = "Basic renderer setup",
-	.GPU_Device_Setup     = "GPU device setup",
-	.GPU_Shader_Setup     = "GPU shader setup",
-	.GPU_Pipeline_Setup   = "GPU pipeline setup",
-	.App_Setup            = "App setup",
-	.Platform_Teardown    = "Platform teardown",
+	.Platform_Startup   = "Platform startup",
+	.GPU_Device_Setup   = "GPU device setup",
+	.GPU_Shader_Setup   = "GPU shader setup",
+	.GPU_Pipeline_Setup = "GPU pipeline setup",
+	.App_Setup          = "App setup",
+	.Platform_Teardown  = "Platform teardown",
 }
 
 // Report section for each step, so the report reads in the order things happen.
@@ -100,13 +96,12 @@ Lifecycle_Phase :: enum {
 }
 
 lifecycle_phases := [Lifecycle_Step]Lifecycle_Phase {
-	.Platform_Startup     = .Startup,
-	.Basic_Renderer_Setup = .Startup,
-	.GPU_Device_Setup     = .Startup,
-	.GPU_Shader_Setup     = .Startup,
-	.GPU_Pipeline_Setup   = .Startup,
-	.App_Setup            = .Startup,
-	.Platform_Teardown    = .Shutdown,
+	.Platform_Startup   = .Startup,
+	.GPU_Device_Setup   = .Startup,
+	.GPU_Shader_Setup   = .Startup,
+	.GPU_Pipeline_Setup = .Startup,
+	.App_Setup          = .Startup,
+	.Platform_Teardown  = .Shutdown,
 }
 
 Lifecycle_Timing :: struct {
@@ -250,11 +245,8 @@ run_info_capture_backend :: proc(info: ^Run_Info) {
 }
 
 // Call when the loop exits, while the window and renderer still exist.
-run_info_capture_display :: proc(info: ^Run_Info, window: ^sdl.Window, renderer: ^sdl.Renderer) {
-	info.renderer_name = strings.clone_from_cstring(sdl.GetRendererName(renderer))
-	vsync: i32
-	info.vsync_known = sdl.GetRenderVSync(renderer, &vsync)
-	info.vsync = vsync
+run_info_capture_display :: proc(info: ^Run_Info, window: ^sdl.Window, device: ^sdl.GPUDevice) {
+	info.renderer_name = strings.clone_from_cstring(sdl.GetGPUDeviceDriver(device))
 	mode := sdl.GetCurrentDisplayMode(sdl.GetDisplayForWindow(window))
 	if mode != nil {
 		info.display_refresh_hz = mode.refresh_rate
@@ -312,7 +304,7 @@ print_run_report :: proc(stats: ^Run_Stats) {
 	workload := info.workload if info.workload != "" else "none loaded"
 	fmt.printf("  %-14s %s\n", "Workload", workload)
 	renderer := info.renderer_name if info.renderer_name != "" else "not measured"
-	fmt.printf("  %-14s %s, vsync %s\n", "Renderer", renderer, format_vsync(info^))
+	fmt.printf("  %-14s SDL GPU, %s, vsync on\n", "Renderer", renderer)
 	if info.display_refresh_hz > 0 {
 		period_ms := 1000.0 / f64(info.display_refresh_hz)
 		fmt.printf(
@@ -363,12 +355,8 @@ print_run_report :: proc(stats: ^Run_Stats) {
 	fmt.println("  Frame interval: back-to-back frames while animating; sleeps are left out")
 	if loop_ms > 0 {
 		wait_share := ticks_to_ms(frames.stages[.Wait].total_ticks) / loop_ms * 100.0
-		present_share := ticks_to_ms(frames.stages[.Present].total_ticks) / loop_ms * 100.0
-		fmt.printf(
-			"  Asleep: %.0f%% of loop time. Inside present: %.0f%% (includes waiting)\n",
-			wait_share,
-			present_share,
-		)
+		acquire_share := ticks_to_ms(frames.stages[.Acquire].total_ticks) / loop_ms * 100.0
+		fmt.printf("  Asleep: %.0f%% of loop time. Waiting for the display: %.0f%%\n", wait_share, acquire_share)
 	}
 	fmt.printf("  Timer resolution: %s\n", strings.trim_space(format_duration_ms(1000.0 / platform.clock_freq)))
 	print_instrumentation_cost(stats)
@@ -554,22 +542,6 @@ format_sdl_version :: proc(version: i32) -> string {
 		sdl.VERSIONNUM_MINOR(version),
 		sdl.VERSIONNUM_MICRO(version),
 	)
-}
-
-// SDL_GetRenderVSync: 0 off, 1 every refresh, N every Nth refresh, -1 adaptive.
-format_vsync :: proc(info: Run_Info) -> string {
-	if !info.vsync_known {
-		return "not measured"
-	}
-	switch info.vsync {
-	case 0:
-		return "off"
-	case 1:
-		return "on"
-	case -1:
-		return "adaptive"
-	}
-	return fmt.tprintf("every %d refreshes", info.vsync)
 }
 
 // Largest unit whose value is at least 1, always two decimals so decimal points align.

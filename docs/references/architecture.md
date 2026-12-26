@@ -12,6 +12,7 @@ Linux support is planned but not implemented or verified.
 ```text
 squeeze/
 ├── core/
+│   ├── ui/                 immediate-mode UI library; knows nothing about SDL or Squeeze
 │   └── vd/
 │       ├── vd.h            backend-neutral public C API
 │       ├── vd.c            unity compilation entry point
@@ -46,15 +47,22 @@ opening media and decoding frames are not implemented yet.
 ## Desktop
 
 The desktop app is Odin + SDL3. SDL owns windowing, input, and presentation.
-The current loop displays a dummy pixel buffer through SDL's basic renderer;
-the GPU-renderer implementation is present but not the active rendering path.
+The app draws its screen with [`core/ui`](../../core/ui/README.md) and SDL GPU. For now that
+screen is a demo of what the library can do.
 
-The loop is event driven: it sleeps in SDL until there is input or a deadline, and
-presents only when something changed. `app_update_and_render` returns when it wants to
-run again: `0` for the next display frame, a number of seconds, or `nil` to sleep until
+| File | Role |
+|---|---|
+| `main.odin` | Loop, events, `update_and_present` |
+| `app.odin` | Turns input into one `ui.Frame` |
+| `demo.odin` | The screen |
+| `gpu_renderer.odin`, `ui_renderer.odin` | Device and swapchain; drawing a `ui.Frame` |
+
+The loop is event driven: it sleeps in SDL until there is input or a deadline, and draws
+one frame each time it wakes. `app_update_and_render` returns a frame whose `wake_after`
+says when it wants to run again: `0` for the next display frame, a number of seconds, or `nil` to sleep until
 input. Another thread wakes the loop by pushing an SDL event.
 
-Playback, gallery, processing, and custom UI remain future work.
+Playback, gallery, and processing remain future work.
 
 Odin uses context allocators; our C code uses arenas/caller-owned storage. Resource
 allocations performed by backend libraries must use their matching cleanup APIs.

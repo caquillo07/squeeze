@@ -156,12 +156,17 @@ build-desktop: fmt build-shim prepare-sdl prepare-tracy build-shaders
     echo "Desktop binary: $PWD/build/squeeze-desktop"
 
 # Check desktop Odin code with the same collections and selected prebuilt libraries
-check-desktop: build-shim prepare-sdl
+check-desktop: build-shim prepare-sdl build-shaders
     odin check desktop/ {{quote(odin_ext_collection)}} {{odin_tracy_define}}
 
 # Build and run desktop app
 run-desktop: build-desktop
     ./build/squeeze-desktop
+
+# Test the UI library: input in, draw lists out, no window
+test-ui:
+    cmake -E make_directory build
+    odin test core/ui -out:build/ui-test
 
 # ── Dependencies ─────────────────────────────
 

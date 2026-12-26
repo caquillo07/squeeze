@@ -1,5 +1,6 @@
 package main
 
+import "../core/ui"
 import "core:c"
 import "core:fmt"
 import "core:image"
@@ -12,22 +13,15 @@ import filepath "core:path/filepath"
 import strings "core:strings"
 import sdl "ext:odin-sdl3"
 
-Pipeline_Kind :: enum {
-	Frame,
-}
-
 GPU_Renderer :: struct {
 	window:                 ^sdl.Window,
-	pixel_width:            u32,
-	pixel_height:           u32,
 	device:                 ^sdl.GPUDevice,
-	pipelines:              [Pipeline_Kind]^sdl.GPUGraphicsPipeline,
-	depth_texture:          ^sdl.GPUTexture,
 	fallback_texture:       Texture, // used when materials dont have a texture
 	nearest_repeat_sampler: ^sdl.GPUSampler, // pixel art, checkerboard, procedural textures
 	nearest_clamp_sampler:  ^sdl.GPUSampler, // sprite sheets (no edge bleed)
-	linear_repeat_sampler:  ^sdl.GPUSampler, // 3D model textures
+	linear_clamp_sampler:   ^sdl.GPUSampler, // video and anything else drawn at another size
 	swapchain_format:       sdl.GPUTextureFormat,
+	ui:                     UI_Renderer,
 }
 
 Texture :: struct {
@@ -46,10 +40,12 @@ init_renderer :: proc() {
 	renderer_init_at := time_now()
 	renderer := &platform.gpu_renderer
 	app_name := strings.unsafe_string_to_cstring(WindowAppName)
-	renderer.window = sdl.CreateWindow(app_name, WindowWidth, WindowHeight, {.RESIZABLE})
+	renderer.window = sdl.CreateWindow(app_name, WindowWidth, WindowHeight, {.RESIZABLE, .HIGH_PIXEL_DENSITY})
 	if renderer.window == nil {
 		log_sdl_fatal("Failed to create window")
 	}
+	// macOS can launch the window behind the terminal; bring it to the front.
+	sdl.RaiseWindow(renderer.window)
 
 	// Init ShaderCross — runtime SPIR-V transpilation to native GPU format
 	if !ShaderCross_Init() {
@@ -69,14 +65,6 @@ init_renderer :: proc() {
 	if !sdl.ClaimWindowForGPUDevice(renderer.device, renderer.window) {
 		log_sdl_fatal("Failed to claim window")
 	}
-	// Get actual pixel dimensions (may differ from logical on HiDPI/Retina)
-	pixel_w, pixel_h: c.int
-	assert(sdl.GetWindowSizeInPixels(renderer.window, &pixel_w, &pixel_h))
-	log.infof("Window: %dx%d logical, %dx%d pixels", WindowWidth, WindowHeight, pixel_w, pixel_h)
-
-	renderer.pixel_height = u32(pixel_h)
-	renderer.pixel_width = u32(pixel_w)
-
 	// VSync on by default
 	// todo when we are saving settings, make sure to make this load that state
 	assert(sdl.SetGPUSwapchainParameters(renderer.device, renderer.window, .SDR, .VSYNC))
@@ -86,23 +74,6 @@ init_renderer :: proc() {
 
 	// fallback white texture
 	renderer.fallback_texture = load_texture_from_pixels(1, 1, []byte{255, 255, 255, 255})
-
-	// Depth buffer
-	renderer.depth_texture = sdl.CreateGPUTexture(
-		renderer.device,
-		sdl.GPUTextureCreateInfo {
-			type = .D2,
-			format = .D32_FLOAT,
-			width = u32(renderer.pixel_width),
-			height = u32(renderer.pixel_height),
-			layer_count_or_depth = 1,
-			num_levels = 1,
-			usage = {.DEPTH_STENCIL_TARGET},
-		},
-	)
-	if renderer.depth_texture == nil {
-		log_sdl_fatal("Failed to create depth texture")
-	}
 
 	renderer.nearest_repeat_sampler = sdl.CreateGPUSampler(
 		renderer.device,
@@ -129,69 +100,44 @@ init_renderer :: proc() {
 	if renderer.nearest_clamp_sampler == nil {
 		log_sdl_fatal("Failed to create sprite sampler")
 	}
+
+	renderer.linear_clamp_sampler = sdl.CreateGPUSampler(
+		renderer.device,
+		sdl.GPUSamplerCreateInfo {
+			min_filter = .LINEAR,
+			mag_filter = .LINEAR,
+			address_mode_u = .CLAMP_TO_EDGE,
+			address_mode_v = .CLAMP_TO_EDGE,
+		},
+	)
+	if renderer.linear_clamp_sampler == nil {
+		log_sdl_fatal("Failed to create video sampler")
+	}
 	renderer_ended_at := time_now()
 	lifecycle_record(.GPU_Device_Setup, renderer_init_at, renderer_ended_at)
 
-	// Pipelines
-	shader_count: int
-
-	sprite_vert_shader := load_shader("build/shaders/frame.vert.spv", .VERTEX, 1, 0)
-	defer sdl.ReleaseGPUShader(renderer.device, sprite_vert_shader)
-	shader_count += 1
-	sprite_frag_shader := load_shader("build/shaders/frame.frag.spv", .FRAGMENT, 0, 1)
-	defer sdl.ReleaseGPUShader(renderer.device, sprite_frag_shader)
-	shader_count += 1
-
-	// Report shader compilation time
+	// Shaders are compiled into the binary, so it runs from any directory.
+	vert_shader := load_shader(#load("../build/shaders/ui.vert.spv"), .VERTEX, 1, 0)
+	defer sdl.ReleaseGPUShader(renderer.device, vert_shader)
+	frag_shader := load_shader(#load("../build/shaders/ui.frag.spv"), .FRAGMENT, 0, 2)
+	defer sdl.ReleaseGPUShader(renderer.device, frag_shader)
 	shader_ended_at := time_now()
 	lifecycle_record(.GPU_Shader_Setup, renderer_ended_at, shader_ended_at)
-	log.infof(
-		"Shader compilation: %.2fms (%d shaders)",
-		elapsed_from_ms(renderer_ended_at, shader_ended_at),
-		shader_count,
-	)
 
-	// Sprite pipeline
-	renderer.pipelines[.Frame] = create_frame_pipeline(sprite_vert_shader, sprite_frag_shader)
+	ui_renderer_init(&renderer.ui, renderer.device, renderer.swapchain_format, vert_shader, frag_shader)
 	pipelines_ended_at := time_now()
 	lifecycle_record(.GPU_Pipeline_Setup, shader_ended_at, pipelines_ended_at)
 }
 
 deinit_renderer :: proc() {
-	// destroy pipelines
-	for pipeline in platform.gpu_renderer.pipelines {
-		sdl.ReleaseGPUGraphicsPipeline(platform.gpu_renderer.device, pipeline)
-	}
-
-	sdl.ReleaseGPUSampler(platform.gpu_renderer.device, platform.gpu_renderer.linear_repeat_sampler)
+	ui_renderer_deinit(&platform.gpu_renderer.ui, platform.gpu_renderer.device)
+	sdl.ReleaseGPUSampler(platform.gpu_renderer.device, platform.gpu_renderer.linear_clamp_sampler)
 	sdl.ReleaseGPUSampler(platform.gpu_renderer.device, platform.gpu_renderer.nearest_clamp_sampler)
 	sdl.ReleaseGPUSampler(platform.gpu_renderer.device, platform.gpu_renderer.nearest_repeat_sampler)
-	sdl.ReleaseGPUTexture(platform.gpu_renderer.device, platform.gpu_renderer.depth_texture)
 	unload_texture(platform.gpu_renderer.fallback_texture)
 	sdl.DestroyGPUDevice(platform.gpu_renderer.device)
 	sdl.DestroyWindow(platform.gpu_renderer.window)
 	ShaderCross_Quit()
-}
-
-renderer_resize_viewport :: proc(width, height: u32) {
-	sdl.ReleaseGPUTexture(platform.gpu_renderer.device, platform.gpu_renderer.depth_texture)
-	platform.gpu_renderer.depth_texture = sdl.CreateGPUTexture(
-		platform.gpu_renderer.device,
-		sdl.GPUTextureCreateInfo {
-			type = .D2,
-			format = .D32_FLOAT,
-			width = width,
-			height = height,
-			layer_count_or_depth = 1,
-			num_levels = 1,
-			usage = {.DEPTH_STENCIL_TARGET},
-		},
-	)
-	platform.gpu_renderer.pixel_height = height
-	platform.gpu_renderer.pixel_width = width
-	if platform.gpu_renderer.depth_texture == nil {
-		log_sdl_fatal("Failed to recreate depth texture on resize")
-	}
 }
 
 renderer_enable_vsync :: proc(enable: bool) {
@@ -206,66 +152,75 @@ renderer_enable_vsync :: proc(enable: bool) {
 	}
 }
 
-renderer_begin_frame :: proc() -> (^sdl.GPUCommandBuffer, ^sdl.GPURenderPass, bool) {
-	// Acquire command buffer
-	cmd := sdl.AcquireGPUCommandBuffer(platform.gpu_renderer.device)
+// Draws and presents one frame. Returns false when there was nothing to draw into.
+renderer_present_frame :: proc(frame: ui.Frame) -> bool {
+	r := &platform.gpu_renderer
+	cmd := sdl.AcquireGPUCommandBuffer(r.device)
 	if cmd == nil {
 		log_sdl_error("Failed to acquire GPU command buffer")
-		return nil, nil, false
+		return false
 	}
 
-	// Acquire swapchain texture
-	swapchain_tex: ^sdl.GPUTexture
-	if !sdl.WaitAndAcquireGPUSwapchainTexture(cmd, platform.gpu_renderer.window, &swapchain_tex, nil, nil) {
-		log_sdl_error("Failed to acquire GPU swapchain texture")
-		_ = sdl.SubmitGPUCommandBuffer(cmd)
-		return nil, nil, false
+	swapchain: ^sdl.GPUTexture
+	{
+		stage_scope(.Acquire)
+		if !sdl.WaitAndAcquireGPUSwapchainTexture(cmd, r.window, &swapchain, nil, nil) {
+			log_sdl_error("Failed to acquire GPU swapchain texture")
+		}
 	}
-	if swapchain_tex == nil {
-		// Window minimized or not visible — submit empty command buffer
-		_ = sdl.SubmitGPUCommandBuffer(cmd)
-		return nil, nil, false
+	if swapchain == nil {
+		// The window went away between the visibility check and here.
+		_ = sdl.CancelGPUCommandBuffer(cmd)
+		return false
 	}
 
-	// Begin render pass — clear to dark gray, clear depth to 1.0
-	color_target := sdl.GPUColorTargetInfo {
-		texture     = swapchain_tex,
-		load_op     = .CLEAR,
-		store_op    = .STORE,
-		clear_color = {0.1, 0.1, 0.1, 1.0},
+	{
+		stage_scope(.Upload)
+		copy_pass := sdl.BeginGPUCopyPass(cmd)
+		ui_renderer_upload(&r.ui, r.device, copy_pass, frame)
+		sdl.EndGPUCopyPass(copy_pass)
 	}
-	depth_target := sdl.GPUDepthStencilTargetInfo {
-		texture     = platform.gpu_renderer.depth_texture,
-		load_op     = .CLEAR,
-		store_op    = .STORE,
-		clear_depth = 1.0,
+	{
+		stage_scope(.Render_Commands)
+		target := sdl.GPUColorTargetInfo {
+			texture  = swapchain,
+			load_op  = .CLEAR,
+			store_op = .STORE,
+		}
+		render_pass := sdl.BeginGPURenderPass(cmd, &target, 1, nil)
+		ui_renderer_draw(&r.ui, cmd, render_pass, frame, r.linear_clamp_sampler)
+		sdl.EndGPURenderPass(render_pass)
 	}
-	render_pass := sdl.BeginGPURenderPass(cmd, &color_target, 1, &depth_target)
-	return cmd, render_pass, true
+	{
+		stage_scope(.Present)
+		if !sdl.SubmitGPUCommandBuffer(cmd) {
+			log_sdl_error("Failed to submit GPU command buffer")
+			return false
+		}
+	}
+	return true
 }
 
-renderer_end_frame :: proc(cmd: ^sdl.GPUCommandBuffer, render_pass: ^sdl.GPURenderPass) {
-	sdl.EndGPURenderPass(render_pass)
+renderer_window_is_visible :: proc() -> bool {
+	flags := sdl.GetWindowFlags(platform.gpu_renderer.window)
+	return .HIDDEN not_in flags && .MINIMIZED not_in flags && .OCCLUDED not_in flags
+}
 
-	// Submit
-	if !sdl.SubmitGPUCommandBuffer(cmd) {
-		log_sdl_error("Failed to submit GPU command buffer")
+// Logical size, and how many pixels one logical unit is.
+renderer_window_size :: proc() -> (size: Vec2, scale: f32) {
+	width, height: c.int
+	if !sdl.GetWindowSize(platform.gpu_renderer.window, &width, &height) {
+		log_sdl_fatal("failed to get window size")
 	}
+	return {f32(width), f32(height)}, sdl.GetWindowPixelDensity(platform.gpu_renderer.window)
 }
 
 load_shader :: proc(
-	spv_path: string,
+	code: []byte, // SPIR-V
 	stage: sdl.GPUShaderStage,
 	num_uniform_buffers: u32,
 	num_samplers: u32,
-	allocator: mem.Allocator = context.temp_allocator,
 ) -> ^sdl.GPUShader {
-	code, read_err := os.read_entire_file(spv_path, allocator)
-	if read_err != nil {
-		log.fatalf("Failed to load shader: %s", spv_path)
-		panic("shader load failed")
-	}
-
 	sc_stage: ShaderCross_ShaderStage = stage == .VERTEX ? .VERTEX : .FRAGMENT
 
 	shader := ShaderCross_CompileGraphicsShaderFromSPIRV(
@@ -284,8 +239,7 @@ load_shader :: proc(
 	)
 
 	if shader == nil {
-		log.fatalf("Failed to compile shader: %s: %s", spv_path, sdl.GetError())
-		panic("shader compilation failed")
+		log_sdl_fatal("Failed to compile shader")
 	}
 	return shader
 }
@@ -382,10 +336,6 @@ unload_texture :: proc(t: Texture) {
 	sdl.ReleaseGPUTexture(platform.gpu_renderer.device, t.sdl_texture)
 }
 
-renderer_pipeline :: proc(kind: Pipeline_Kind) -> ^sdl.GPUGraphicsPipeline {
-	return platform.gpu_renderer.pipelines[kind]
-}
-
 renderer_upload_buffer :: proc(data: []$T, usage: sdl.GPUBufferUsageFlag, name: string = "") -> ^sdl.GPUBuffer {
 	data_size := u32(len(data) * size_of(T))
 	ci := sdl.GPUBufferCreateInfo {
@@ -433,30 +383,4 @@ renderer_upload_buffer :: proc(data: []$T, usage: sdl.GPUBufferUsageFlag, name: 
 
 renderer_release_vertex_buffer :: proc(buf: ^sdl.GPUBuffer) {
 	sdl.ReleaseGPUBuffer(platform.gpu_renderer.device, buf)
-}
-
-@(private = "file")
-create_frame_pipeline :: proc(vert_shader, frag_shader: ^sdl.GPUShader) -> ^sdl.GPUGraphicsPipeline {
-	color_target_descs := [?]sdl.GPUColorTargetDescription{{format = platform.gpu_renderer.swapchain_format}}
-	sprite_pipeline := sdl.CreateGPUGraphicsPipeline(
-		platform.gpu_renderer.device,
-		sdl.GPUGraphicsPipelineCreateInfo {
-			vertex_shader = vert_shader,
-			fragment_shader = frag_shader,
-			primitive_type = .TRIANGLESTRIP,
-			rasterizer_state = {fill_mode = .FILL, cull_mode = .NONE},
-			depth_stencil_state = {compare_op = .LESS_OR_EQUAL, enable_depth_test = true, enable_depth_write = true},
-			target_info = {
-				color_target_descriptions = raw_data(&color_target_descs),
-				num_color_targets = len(color_target_descs),
-				depth_stencil_format = .D32_FLOAT,
-				has_depth_stencil_target = true,
-			},
-		},
-	)
-	if sprite_pipeline == nil {
-		log_sdl_fatal("Failed to create sprite pipeline")
-	}
-
-	return sprite_pipeline
 }
