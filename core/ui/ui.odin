@@ -43,7 +43,10 @@ Context :: struct {
 	styles:          [Text_Style]Baked_Style,
 	baked_scale:     f32,
 	atlas:           []u8, // AtlasSize×AtlasSize, one byte of coverage per texel
-	atlas_version:   u32, // goes up each time the atlas is baked
+	atlas_version:   u32, // goes up each time the atlas changes
+	atlas_next:      [2]i32, // where the next glyph goes
+	atlas_row:       i32, // height of the row it is in
+	other_glyphs:    map[Glyph_Key]Glyph, // characters outside ASCII that were drawn
 }
 
 // What happened since the last frame. The app fills it from its window library.
@@ -90,6 +93,7 @@ init :: proc(
 	c.rects = make([]Rect_Instance, MaxRects, allocator) or_return
 	c.batches = make([]Batch, MaxBatches, allocator) or_return
 	c.atlas = make([]u8, AtlasSize * AtlasSize, allocator) or_return
+	c.other_glyphs = make(map[Glyph_Key]Glyph, MaxOtherGlyphs, allocator) or_return
 
 	// The fonts are compiled in, so a bad one is a broken build.
 	regular_ok := stbtt.InitFont(&c.fonts[.Regular], raw_data(regular_font), 0)

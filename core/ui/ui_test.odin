@@ -234,3 +234,24 @@ too_many_rects_are_dropped_and_counted :: proc(t: ^testing.T) {
 	testing.expect_value(t, len(frame.rects), MaxRects)
 	testing.expect_value(t, c.dropped_rects, 5)
 }
+
+@(test)
+a_character_outside_ascii_is_baked_once :: proc(t: ^testing.T) {
+	c := test_context()
+	draw :: proc(c: ^Context, text: string) -> Frame {
+		begin(c, {}, TestSize, 2, 0)
+		draw_text(c, TestButton, .Body, White, text)
+		return end(c)
+	}
+	plain := draw(c, "ab").atlas_version
+	first := draw(c, "aé").atlas_version
+	testing.expect_value(t, first, plain + 1)
+	testing.expect_value(t, draw(c, "éaé").atlas_version, first)
+
+	// Characters the font doesn't have share one glyph.
+	missing := draw(c, "漢").atlas_version
+	testing.expect_value(t, missing, first + 1)
+	frame := draw(c, "字漢")
+	testing.expect_value(t, frame.atlas_version, missing)
+	testing.expect_value(t, frame.rects[0].src, frame.rects[1].src)
+}

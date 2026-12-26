@@ -96,6 +96,8 @@ the pointer.
   drawn. `interact` asks for that extra frame by itself. If something else changes state in
   the middle of a frame, call `request_frame`.
 - **Strings** are read immediately, so `fmt.tprintf` is fine.
+- **Characters** outside ASCII are rasterized the first time they are drawn. One the font
+  doesn't have, like most emoji, draws as □.
 - **Images:** `draw_image` takes a texture made by the backend. The demo has none, so
   uploading one in `renderer_present_frame` is up to the app.
 - **Limits** are constants (`MaxRects`, `MaxBatches`, `MaxAnimations`, `AtlasSize`) and all
@@ -110,5 +112,5 @@ and draw `count` instances from `first`, four vertices each. The two shaders in
 
 ## Not here
 
-Content-sized layout, text input, keyboard focus, text shaping and kerning, characters
-outside the list in `text.odin`, blur, and accessibility. Each waits for a screen that needs it.
+Content-sized layout, text input, keyboard focus, text shaping and kerning, blur, and
+accessibility. Each waits for a screen that needs it.
