@@ -79,9 +79,15 @@ find_definition :: proc(
 		spot = value_before(&lookup, source, end).type
 	}
 	if spot.source != nil {
+		name := found.name
+		if !strings.has_prefix(spot.source.text[spot.at:], name) {
+			// The a of a color is not there by name, only [4]u8 is. So go to what that line declares.
+			line := strings.last_index_byte(spot.source.text[:spot.at], '\n') + 1
+			name = word_at(spot.source.text, skip_blank_at(spot.source.text, line))
+		}
 		found.places = make([]Place, 1, allocator)
 		found.places[0] = {
-			name   = strings.clone(found.name, allocator),
+			name   = strings.clone(name, allocator),
 			folder = strings.clone(spot.source.folder, allocator),
 			file   = strings.clone(spot.source.file, allocator),
 			line   = strings.count(spot.source.text[:spot.at], "\n"),

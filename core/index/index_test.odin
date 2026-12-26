@@ -413,6 +413,11 @@ Error :: union {Mode, string}
 Size :: struct {width, height: int}
 Shape :: struct {size: Size, mode: Mode, flags: Flags, inner: ^Shape, all: []Shape, by_name: map[string]Size}
 Box :: struct($T: typeid) {value: T}
+Color :: distinct [4]u8
+Pixel :: struct {
+	color: Color,
+	place: [2]int,
+}
 Child :: struct {using base: Size, own: int}
 get :: proc(count: int, mode: Mode = .Slow) -> (shape: Shape, ok: bool) {return}
 new :: proc($T: typeid) -> ^T {return nil}
@@ -453,6 +458,14 @@ f :: proc(s: Shape, p: ^Shape, m: Mode) -> Mode {
 		{"e: Error\n\tswitch v in e {\n\tcase string:\n\tcase Size:\n\t\tv.‸width", "Size ::"},
 		{"c: Child\n\tc.‸width", "Size ::"},
 		{"c: Child\n\tc.‸own", "Child ::"},
+		// The parts that come with a type. Nobody declared these.
+		{"c: Color\n\tc.‸a", "Color ::"},
+		{"c: Color\n\tc.rgb.‸r", "Color ::"},
+		{"c: Color\n\tc.‸xg", ""},
+		{"c: ^Pixel\n\tc.color.‸a", "Color ::"},
+		{"c: ^Pixel\n\tc.place.‸x", "\tplace: [2]int"},
+		{"s.by_name.‸allocator", "Shape ::"},
+		{"s.all.‸x", ""},
 		// With a type for a parameter.
 		{"new(Shape).‸size", "Shape ::"},
 		{"b: Box(Size)\n\tb.value.‸width", "Size ::"},
