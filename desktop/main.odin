@@ -8,6 +8,7 @@ import "core:log"
 import "core:math"
 import "core:mem"
 import vmem "core:mem/virtual"
+import "core:os"
 import sdl "ext:odin-sdl3"
 
 WindowAppName :: "vdbg"
@@ -55,6 +56,13 @@ main :: proc() {
 	}
 	vd_hello()
 
+	// The first argument is the folder to show; without one it is the current folder.
+	folder, folder_error := os.get_absolute_path(os.args[1] if len(os.args) > 1 else ".", context.allocator)
+	if folder_error != nil || !os.is_directory(folder) {
+		fmt.eprintfln("Can't open folder: %s", os.args[1:])
+		os.exit(1)
+	}
+
 	platform.clock_freq = f64(sdl.GetPerformanceFrequency())
 
 	// App memory — growable virtual memory arenas
@@ -100,6 +108,10 @@ main :: proc() {
 	if !sdl.SetHint(sdl.HINT_MAC_SCROLL_MOMENTUM, "1") {
 		log_sdl_warn("trackpad scrolling will have no momentum")
 	}
+	// Holding a letter repeats it. Otherwise macOS shows a menu of accents, which is for prose.
+	if !sdl.SetHint(sdl.HINT_MAC_PRESS_AND_HOLD, "0") {
+		log_sdl_warn("holding a letter will not repeat it")
+	}
 	if !sdl.Init({.VIDEO, .AUDIO}) {
 		log_sdl_fatal("failed to init SDL")
 	}
@@ -133,9 +145,9 @@ main :: proc() {
 
 	// Main loop and Frame timing
 	// todo(hector) - make these timings be scope based as well, like niice
-	app_init(&platform.app)
+	app_init(&platform.app, folder)
 
-	platform.stats.info.workload = "UI library demo"
+	platform.stats.info.workload = "code editor"
 
 	if !sdl.AddEventWatch(live_resize_watch, &_ctx) {
 		log_sdl_warn("the window will not redraw during a live resize")

@@ -159,9 +159,17 @@ build-desktop: fmt build-shim prepare-sdl prepare-tracy build-shaders
 check-desktop: build-shim prepare-sdl build-shaders
     odin check desktop/ {{quote(odin_ext_collection)}} {{odin_tracy_define}}
 
-# Build and run desktop app
-run-desktop: build-desktop
-    ./build/squeeze-desktop
+# Build and run the code editor on a folder: just run-desktop ~/code/flow
+run-desktop folder=".": build-desktop
+    ./build/squeeze-desktop {{quote(folder)}}
+
+# Test the editor without its window: typing, undo, selection, colors
+test-editor: build-shim prepare-sdl build-shaders
+    #!/usr/bin/env bash
+    set -euo pipefail
+    sdl_link_flags=$(< build/desktop/sdl-link-flags)
+    odin test desktop/ {{quote(odin_ext_collection)}} -out:build/editor-test -debug \
+        -extra-linker-flags:"$sdl_link_flags"
 
 # Test the UI library: input in, draw lists out, no window
 test-ui:

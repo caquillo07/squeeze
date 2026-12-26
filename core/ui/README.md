@@ -20,7 +20,8 @@ app code ──► components ──► draw_* and interact ──► ui.Frame �
 | `theme.odin` | Colors |
 
 The SDL GPU backend is `desktop/ui_renderer.odin`. The example is `desktop/demo.odin`, one
-screen with every component, text style and color: `just run-desktop`.
+screen with every component, text style and color. On this branch the app shows a code editor
+instead, which is an example of a larger screen.
 
 `just test-ui` runs the tests, which need no window.
 

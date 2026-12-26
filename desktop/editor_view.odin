@@ -1,0 +1,297 @@
+package main
+
+import "../core/ui"
+import "core:fmt"
+import "core:math"
+import "core:unicode/utf8"
+
+// Shows a Document and turns the keyboard and the mouse into edits. Only the lines and the
+// characters that are on screen cost anything, however long the file is.
+
+LineHeight :: 24
+GutterPadding :: 46 // between the line numbers and the line next to them
+TextPadding :: 3 // from that line to the text
+BlinkSeconds :: 0.5
+BlinkFor :: 10.0 // then the caret stays on, so an editor nobody touches uses no CPU
+
+EditorText :: "editor_text" // the name that has the focus
+
+EditorColors :: struct {
+	background, current_line, selection:    ui.Color,
+	number, current_number, guide, guide_2: ui.Color,
+	caret:                                  ui.Color,
+	tokens:                                 [Token_Kind]ui.Color,
+	brackets:                               [3]ui.Color, // by how deep they are nested
+}
+
+editor_colors := EditorColors {
+	background = {41, 44, 51, 255},
+	current_line = {47, 50, 58, 255},
+	selection = {62, 70, 88, 255},
+	number = {75, 81, 96, 255},
+	current_number = {140, 146, 160, 255},
+	guide = {60, 64, 71, 255},
+	guide_2 = {97, 99, 104, 255},
+	caret = {206, 208, 214, 255},
+	tokens = #partial{
+		.Plain = {172, 178, 190, 255},
+		.Comment = {93, 99, 111, 255},
+		.String = {161, 194, 129, 255},
+		.Number = {201, 156, 110, 255},
+		.Keyword = {187, 124, 215, 255},
+		.Type = {223, 193, 132, 255},
+		.Call = {116, 173, 233, 255},
+		.Constant = {185, 129, 65, 255},
+		.Field = {209, 114, 119, 255},
+		.Directive = {116, 173, 233, 255},
+	},
+	brackets = {{225, 188, 81, 255}, {105, 166, 96, 255}, {187, 124, 215, 255}},
+}
+
+Document_View :: struct {
+	scroll:         ui.Scroll,
+	scroll_x:       f32,
+	caret_moved_at: f64, // Input.time; the blinking starts over from here
+	widest_line:    f32, // of the ones on screen last frame, in logical units
+}
+
+document_view :: proc(c: ^ui.Context, d: ^Document, area: ui.Rect) {
+	id := ui.id(EditorText)
+	character_width := ui.text_width(c, .Code, "0")
+	digits := max(math.count_digits_of_base(len(d.lines), 10), 2)
+	gutter_width := math.round(f32(digits) * character_width) + 4 + GutterPadding
+	text_area := area
+	gutter := ui.cut_left(&text_area, gutter_width)
+	text_left := text_area.min.x + TextPadding
+
+	view := &d.view
+	view_size := ui.rect_size(text_area)
+	lines_per_page := max(int(view_size.y / LineHeight) - 1, 1)
+	for press in ui.focused_keys(c, id) {
+		if document_clipboard_key(d, press) || document_key(d, press, lines_per_page) {
+			view.caret_moved_at = c.input.time
+			document_scroll_to_caret(d, view_size, character_width)
+		}
+	}
+	if ui.rect_contains(area, c.input.mouse) && c.input.scroll.x != 0 {
+		// The library only scrolls up and down. This stops at the end of the longest line on
+		// screen, but never moves the text back by itself.
+		limit := max(view.widest_line + 4 * character_width - view_size.x, view.scroll_x, 0)
+		view.scroll_x = clamp(view.scroll_x + c.input.scroll.x * 24, 0, limit)
+	}
+
+	// Known here, so an edit at the end can scroll to its new line right away.
+	height := f32(len(d.lines) * LineHeight)
+	view.scroll.content_height = height
+	content := ui.begin_scroll(c, area, 0, &view.scroll)
+	document_mouse(c, d, text_area, content.min.y, text_left, character_width)
+
+	ui.draw_rect(c, area, editor_colors.background)
+	first := int((area.min.y - content.min.y) / LineHeight)
+	last := min(first + int(math.ceil(ui.rect_size(area).y / LineHeight)), len(d.lines) - 1)
+	caret_line := document_line_at(d, d.caret)
+	if d.caret == d.anchor {
+		top := content.min.y + f32(caret_line * LineHeight)
+		ui.draw_rect(c, {{area.min.x, top}, {area.max.x, top + LineHeight}}, editor_colors.current_line)
+	}
+	for line in first ..= last {
+		top := content.min.y + f32(line * LineHeight)
+		number := ui.Rect{{gutter.min.x, top}, {gutter.max.x - GutterPadding, top + LineHeight}}
+		color := editor_colors.current_number if line == caret_line else editor_colors.number
+		ui.draw_text(c, number, .Code, color, fmt.tprint(line + 1), .Right)
+	}
+	ui.draw_rect(c, ui.cut_left(&text_area, 1), editor_colors.guide)
+
+	ui.push_clip(c, text_area)
+	left := text_left - view.scroll_x
+	for column in ([?]int{80, 120}) {
+		x := math.round(left + f32(column) * character_width)
+		color := editor_colors.guide if column == 80 else editor_colors.guide_2
+		ui.draw_rect(c, {{x, area.min.y}, {x + 1, area.max.y}}, color)
+	}
+	view.widest_line = 0
+	for line in first ..= last {
+		origin := ui.Vec2{left, content.min.y + f32(line * LineHeight)}
+		draw_selection(c, d, line, origin, text_area.max.x, character_width)
+		width := draw_code_line(c, d, line, origin, text_area, character_width)
+		view.widest_line = max(view.widest_line, width)
+	}
+	if c.focus == id && c.input.window_focused {
+		draw_caret(c, d, {left, content.min.y + f32(caret_line * LineHeight)}, character_width)
+	}
+	ui.pop_clip(c)
+
+	content.min.y += height
+	ui.end_scroll(c, area, &view.scroll, content)
+}
+
+// Copy, cut and paste. Returns false for any other key.
+@(private = "file")
+document_clipboard_key :: proc(d: ^Document, press: ui.Key_Press) -> bool {
+	if .Shortcut not_in press.modifiers {
+		return false
+	}
+	#partial switch press.key {
+	case .C, .X:
+		text := document_selected_text(d)
+		if len(text) == 0 {
+			return true
+		}
+		if system_set_clipboard(text) && press.key == .X {
+			document_insert(d, "", .Other)
+		}
+		return true
+	case .V:
+		document_insert(d, without_carriage_returns(system_clipboard()), .Other)
+		return true
+	}
+	return false
+}
+
+// Moves the view as little as possible.
+@(private = "file")
+document_scroll_to_caret :: proc(d: ^Document, view_size: ui.Vec2, character_width: f32) {
+	Margin :: 4 // characters to see next to the caret
+	view := &d.view
+	top := f32(document_line_at(d, d.caret) * LineHeight)
+	view.scroll.offset = clamp(view.scroll.offset, top + LineHeight - view_size.y, top)
+
+	x := f32(document_column_at(d, d.caret)) * character_width
+	margin := Margin * character_width
+	view.scroll_x = max(clamp(view.scroll_x, x + margin - view_size.x, max(x - margin, 0)), 0)
+}
+
+// Click puts the caret, with Shift it extends the selection, and dragging selects. A
+// double-click selects a word and a triple-click a line.
+@(private = "file")
+document_mouse :: proc(c: ^ui.Context, d: ^Document, area: ui.Rect, content_top, text_left, character_width: f32) {
+	id := ui.id(EditorText)
+	s := ui.interact(c, id, area, .Text)
+	if !s.held && !s.pressed {
+		return
+	}
+	mouse := c.input.mouse
+	line := clamp(int(math.floor((mouse.y - content_top) / LineHeight)), 0, len(d.lines) - 1)
+	column := (mouse.x - text_left + d.view.scroll_x) / character_width
+	at := document_at_column(d, line, column)
+
+	if s.pressed {
+		ui.take_focus(c, id)
+		d.view.caret_moved_at = c.input.time
+		if c.input.mouse_clicks == 2 {
+			document_select_word(d, at)
+		} else if c.input.mouse_clicks >= 3 {
+			document_select_line(d, at)
+		} else {
+			document_move(d, at, .Shift in c.input.modifiers)
+		}
+		return
+	}
+
+	// Past the top or the bottom, keep scrolling: faster the further away.
+	past: f32
+	if mouse.y < area.min.y {
+		past = mouse.y - area.min.y
+	} else if mouse.y > area.max.y {
+		past = mouse.y - area.max.y
+	}
+	if past != 0 {
+		d.view.scroll.offset += past * 10 * c.dt
+		ui.request_frame(c)
+	}
+	if at != d.caret && (past != 0 || mouse != c.last_mouse) {
+		document_move(d, at, true)
+		d.view.caret_moved_at = c.input.time
+	}
+}
+
+@(private = "file")
+draw_selection :: proc(c: ^ui.Context, d: ^Document, line: int, origin: ui.Vec2, right: f32, character_width: f32) {
+	low, high := document_selection(d)
+	start, end := d.lines[line].start, document_line_end(d, line)
+	if low == high || high < start || low > end {
+		return
+	}
+	from := origin.x
+	if low > start {
+		from += f32(document_column_at(d, low)) * character_width
+	}
+	to := right // the end of the line is selected too
+	if high <= end {
+		to = origin.x + f32(document_column_at(d, high)) * character_width
+	}
+	ui.draw_rect(c, {{from, origin.y}, {to, origin.y + LineHeight}}, editor_colors.selection)
+}
+
+// Returns how wide the line is, or at least how wide the part up to the edge of the view is.
+@(private = "file")
+draw_code_line :: proc(
+	c: ^ui.Context,
+	d: ^Document,
+	line: int,
+	origin: ui.Vec2,
+	view: ui.Rect,
+	character_width: f32,
+) -> f32 {
+	text := document_line_text(d, line)
+	inside := d.lines[line].inside
+	column, depth := 0, 0
+	in_indentation := true
+	for at := 0; at < len(text); {
+		end, kind := len(text), Token_Kind.Plain
+		if d.is_odin {
+			end, kind = next_token(text, at, &inside)
+		}
+		if kind == .Name {
+			kind = name_kind(text, at, end)
+		}
+		color := editor_colors.tokens[kind]
+		if kind == .Bracket {
+			if text[at] == ')' || text[at] == ']' {
+				depth = max(depth - 1, 0)
+			}
+			color = editor_colors.brackets[depth % len(editor_colors.brackets)]
+			if text[at] == '(' || text[at] == '[' {
+				depth += 1
+			}
+		}
+
+		// One character at a time, because each has its own column.
+		for character in text[at:end] {
+			x := origin.x + f32(column) * character_width
+			if x > view.max.x {
+				return x - origin.x
+			}
+			is_blank := character == ' ' || character == '\t'
+			in_indentation &&= is_blank
+			if in_indentation && column > 0 && column % TabColumns == 0 {
+				guide := math.round(x)
+				ui.draw_rect(c, {{guide, origin.y}, {guide + 1, origin.y + LineHeight}}, editor_colors.guide)
+			}
+			if !is_blank && x + character_width > view.min.x {
+				cell := ui.Rect{{x, origin.y}, {x + character_width, origin.y + LineHeight}}
+				// Not a slice of text: a byte that isn't UTF-8 arrives here as U+FFFD.
+				encoded, size := utf8.encode_rune(character)
+				ui.draw_text(c, cell, .Code, color, string(encoded[:size]))
+			}
+			column = next_column(column, character)
+		}
+		at = end
+	}
+	return f32(column) * character_width
+}
+
+@(private = "file")
+draw_caret :: proc(c: ^ui.Context, d: ^Document, line_origin: ui.Vec2, character_width: f32) {
+	elapsed := c.input.time - d.view.caret_moved_at
+	if elapsed < BlinkFor {
+		// Wake up for the next blink and not before.
+		blinks := math.floor(elapsed / BlinkSeconds)
+		ui.request_frame(c, (blinks + 1) * BlinkSeconds - elapsed)
+		if int(blinks) % 2 == 1 {
+			return
+		}
+	}
+	x := math.round(line_origin.x + f32(document_column_at(d, d.caret)) * character_width)
+	ui.draw_rect(c, {{x - 1, line_origin.y + 1}, {x + 1, line_origin.y + LineHeight - 1}}, editor_colors.caret)
+}
