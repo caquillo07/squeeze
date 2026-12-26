@@ -49,6 +49,7 @@ Vim :: struct {
 	// gd and :w, for the editor.
 	wants_definition: bool,
 	wants_save:       bool,
+	wants_tab:        int, // that many to the right, or to the left when it's negative
 }
 
 MaxVimKeys :: 256
@@ -152,7 +153,7 @@ vim_key_character :: proc(press: ui.Key_Press) -> rune {
 	if press.key == .Character {
 		return press.character
 	}
-	if .Control in press.modifiers {
+	if .Control in press.modifiers && .Shift not_in press.modifiers {
 		#partial switch press.key {
 		case .D:
 			return '\x04'
@@ -551,6 +552,14 @@ vim_run :: proc(v: ^Vim, d: ^Document, typed_command: Vim_Command) -> bool {
 	}
 	if command.prefix == 'g' && command.key == 'd' {
 		v.wants_definition = true
+		return true
+	}
+	if command.prefix == 'g' && command.key == 't' && command.count == 0 {
+		v.wants_tab = 1
+		return true
+	}
+	if command.prefix == 'g' && command.key == 'T' {
+		v.wants_tab = -count
 		return true
 	}
 	if command.prefix == 'i' || command.prefix == 'a' { 	// in visual mode

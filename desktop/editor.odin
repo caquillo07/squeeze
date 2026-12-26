@@ -6,7 +6,8 @@ import vmem "core:mem/virtual"
 import "core:strings"
 
 // A code editor screen, to see how far the UI library gets. The file tree
-// (editor_tree.odin), the text (editor_view.odin) and saving it (editor_files.odin) are real.
+// (editor_tree.odin), the tabs (editor_tabs.odin), the text (editor_view.odin) and saving it
+// (editor_files.odin) are real.
 // Everything around them is made up, except for names and the numbers in the status bar that
 // come from the open file.
 
@@ -14,8 +15,9 @@ Editor :: struct {
 	tree:          Tree,
 	tree_open:     bool,
 	tree_width:    f32,
-	document:      ^Document, // on screen; nil before the first file
-	documents:     [dynamic]^Document, // that one, and those that were left without saving
+	documents:     [dynamic]^Document, // the open files, as in the tabs from left to right
+	document:      ^Document, // on screen, one of those; nil when there are none
+	tabs:          Tabs, // see editor_tabs.odin
 	symbols:       Symbols, // see editor_symbols.odin
 	vim:           Vim, // see editor_vim.odin
 	watch:         ^File_Watch, // of the documents
@@ -26,9 +28,8 @@ Editor :: struct {
 	message_arena: vmem.Arena,
 	message_until: f64, // Input.time
 
-	// Until then, asking once more to quit or to close a document drops what is not saved.
+	// Until then, asking once more to quit drops what is not saved.
 	quit_until:    f64,
-	close_until:   f64,
 }
 
 EditorTheme :: ui.Theme {
@@ -64,43 +65,6 @@ editor_init :: proc(e: ^Editor, folder: string) {
 	e.watch = file_watch_start(wake_app)
 }
 
-editor_open_file :: proc(e: ^Editor, path: string) {
-	if e.document != nil {
-		if e.document.path == path {
-			return
-		}
-		vim_reset(&e.vim, e.document)
-		if document_is_unsaved(e.document) {
-			symbols_index_document(&e.symbols, e.document)
-		} else {
-			editor_close_document(e, e.document)
-		}
-	}
-	for d in e.documents {
-		if d.path == path {
-			e.document = d
-			return
-		}
-	}
-	e.document = document_open(path)
-	append(&e.documents, e.document)
-	symbols_index_document(&e.symbols, e.document)
-}
-
-editor_close_document :: proc(e: ^Editor, d: ^Document) {
-	for other, i in e.documents {
-		if other == d {
-			ordered_remove(&e.documents, i)
-			break
-		}
-	}
-	if e.document == d {
-		vim_reset(&e.vim, d)
-		e.document = nil
-	}
-	editor_forget_document(e, d)
-}
-
 editor_screen :: proc(c: ^ui.Context, e: ^Editor) {
 	if c.next_focus == 0 {
 		ui.take_focus(c, ui.id(TreeId))
@@ -108,6 +72,9 @@ editor_screen :: proc(c: ^ui.Context, e: ^Editor) {
 
 	editor_update_files(c, e)
 	symbols_update(c, e)
+	if e.symbols.panel == .Closed {
+		editor_update_tabs(c, e)
+	}
 
 	// While the panel for symbols is open, the mouse is only there for the panel.
 	input := c.input
@@ -177,23 +144,13 @@ editor_text_panel :: proc(c: ^ui.Context, e: ^Editor, area: ui.Rect) {
 	ui.draw_rect(c, {{rest.min.x, rest.min.y - PanelRadius}, rest.max}, editor_colors.background, PanelRadius)
 	ui.draw_rect(c, {{header.min.x, header.max.y - PanelRadius}, header.max}, c.theme.panel)
 	draw_icon(c, .More_Down, {header.max.x - 18, ui.rect_center(header).y}, c.theme.text)
+	ui.cut_right(&header, 36)
+	ui.cut_left(&header, 6)
+	editor_draw_tabs(c, e, header)
 
 	d := e.document
 	if d == nil {
 		ui.draw_text(c, rest, .Body, c.theme.text_faint, "Pick a file in the tree", .Center)
-		return
-	}
-	if editor_tab(c, d, header) {
-		if document_is_unsaved(d) && c.input.time >= e.close_until {
-			e.close_until = c.input.time + ConfirmSeconds
-			editor_say(e, c.input.time, fmt.tprintf("%s is not saved. Close it again to lose the changes", d.name))
-			ui.request_frame(c)
-			return
-		}
-		e.close_until = 0
-		editor_close_document(e, d)
-		ui.take_focus(c, ui.id(TreeId))
-		ui.request_frame(c)
 		return
 	}
 	if d.problem != "" {
@@ -211,36 +168,6 @@ editor_text_panel :: proc(c: ^ui.Context, e: ^Editor, area: ui.Rect) {
 		ui.request_frame(c)
 	}
 	draw_icon(c, .Check, {rest.max.x - 13, rest.min.y + 14}, {89, 158, 94, 255})
-}
-
-// Of the dot in the tab, and of the name in the tree.
-UnsavedColor :: ui.Color{116, 173, 233, 255}
-
-// Returns true when it was closed.
-@(private = "file")
-editor_tab :: proc(c: ^ui.Context, d: ^Document, header: ui.Rect) -> bool {
-	TabBorder :: ui.Color{65, 67, 73, 255}
-	left := header.min.x + 6
-	middle := ui.rect_center(header).y
-	name_width := ui.text_width(c, .Body, d.name)
-	tab := ui.Rect{{left, middle - 14}, {left + 28 + name_width + 24, middle + 14}}
-	ui.draw_rect(c, tab, c.theme.background, 6)
-	ui.draw_border(c, tab, TabBorder, 6)
-	draw_file_icon(c, d.name, {left + 16, middle})
-	ui.draw_text(c, {{left + 28, tab.min.y}, tab.max}, .Body, ui.White, d.name)
-
-	button := ui.rect_centered({{tab.max.x - 22, tab.min.y}, {tab.max.x - 2, tab.max.y}}, {18, 18})
-	s := ui.interact(c, ui.id("close_tab"), button)
-	if s.hovered {
-		ui.draw_rect(c, button, c.theme.control_hot, 4)
-	}
-	center := ui.rect_center(button)
-	if document_is_unsaved(d) && !s.hovered {
-		ui.draw_rect(c, {center - 3.5, center + 3.5}, UnsavedColor, 3.5)
-	} else {
-		draw_icon(c, .Close, center, c.theme.text_dim)
-	}
-	return s.clicked
 }
 
 // ── Made up ─────────────────────────────────

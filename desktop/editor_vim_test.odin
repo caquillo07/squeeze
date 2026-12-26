@@ -338,3 +338,14 @@ runaway_vim_commands_end :: proc(t: ^testing.T) {
 		testing.expect(t, len(e.d.text) <= MaxFileBytes)
 	}
 }
+
+@(test)
+vim_goes_to_other_tabs :: proc(t: ^testing.T) {
+	e := vim_editor_with("|one two")
+	defer vim_editor_close(e)
+	for keys, i in ([]string{"gt", "gT", "2gT", "2gt"}) {
+		e.vim.wants_tab = 0
+		type(e, keys)
+		testing.expect_value(t, e.vim.wants_tab, ([]int{1, -1, -2, 0})[i]) // the last one is by number: not yet
+	}
+}

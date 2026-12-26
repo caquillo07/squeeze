@@ -105,6 +105,7 @@ Key :: enum {
 	Y,
 	Z,
 	Left_Bracket,
+	Right_Bracket,
 }
 
 // Named by what they do, because that differs per system: Shortcut is Command on a Mac and
