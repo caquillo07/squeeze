@@ -65,10 +65,12 @@ app_update_and_render :: proc(
 	player_update(player, app_input, dt)
 
 	ui_input := ui.Input {
-		mouse         = app_input.mouse_position,
-		mouse_down    = button_is_down(app_input.mouse_left),
-		mouse_pressed = button_is_pressed(app_input.mouse_left),
-		scroll        = {app_input.mouse_pan_delta, app_input.mouse_scroll_delta},
+		mouse              = app_input.mouse_position,
+		mouse_down         = button_is_down(app_input.mouse_left),
+		mouse_pressed      = button_is_pressed(app_input.mouse_left),
+		scroll             = {app_input.mouse_pan_delta, app_input.mouse_scroll_delta},
+		time               = app_input.time,
+		scroll_bars_always = system_always_shows_scroll_bars(),
 	}
 	ui.begin(&app.ui, ui_input, window_size, window_scale, dt)
 	player_screen(&app.ui, player)
@@ -76,8 +78,9 @@ app_update_and_render :: proc(
 
 	if player.playing {
 		frame.wake_after = 0
-	} else if frame.wake_after == nil && player.now < player.copied_until {
-		frame.wake_after = player.copied_until - player.now
+	} else if player.now < player.copied_until {
+		copied_wake := player.copied_until - player.now
+		frame.wake_after = min(copied_wake, frame.wake_after.? or_else copied_wake)
 	}
 	return frame
 }
