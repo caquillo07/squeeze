@@ -279,3 +279,23 @@ only_the_focused_widget_gets_keys :: proc(t: ^testing.T) {
 	testing.expect_value(t, len(focused_keys(c, second)), 1)
 	end(c)
 }
+
+@(test)
+scroll_reaches_the_end_of_very_long_content :: proc(t: ^testing.T) {
+	c := test_context()
+	Height :: 2_400_000 // 100,000 lines
+	s: Scroll
+	input := Input {
+		mouse  = {50, 50},
+		scroll = {0, -1e9},
+	}
+	for _ in 0 ..< 2 {
+		begin(c, input, TestSize, 1, 1.0 / 60.0)
+		rest := begin_scroll(c, TestView, 0, &s)
+		cut_top(&rest, Height)
+		end_scroll(c, TestView, &s, rest)
+		end(c)
+	}
+	testing.expect_value(t, s.content_height, Height)
+	testing.expect_value(t, s.offset, Height - 100)
+}
